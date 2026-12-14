@@ -1,0 +1,186 @@
+{
+  "generated_at": "2026-12-10T00:00:00Z",
+  "docs": [
+    {
+      "doc_id": "dfmea-003",
+      "title": "底盘 DFMEA 2026",
+      "authority": "official",
+      "path": "raw/docs/dfmea-003.md",
+      "versions": [
+        {"version": "v3.0", "status": "active", "effective": "2026-10-01", "superseded_by": null}
+      ],
+      "mentions": ["chassis-noise-troubleshooting", "stabilizer-bushing", "shock-absorber-mount"],
+      "attributes": [
+        {"entity": "chassis-noise-troubleshooting", "key": "inspection_order", "value": "稳定杆衬套→减震器顶胶→减震器本体", "scope": "all"},
+        {"entity": "stabilizer-bushing", "key": "torque_nm", "value": 45, "scope": "front"}
+      ]
+    },
+    {
+      "doc_id": "bench-log-1128",
+      "title": "台架异响日志 11-28",
+      "authority": "internal",
+      "path": "raw/docs/bench-log-1128.md",
+      "versions": [
+        {"version": "v1.0", "status": "active", "effective": "2026-11-20", "superseded_by": null}
+      ],
+      "mentions": ["stabilizer-bushing", "shock-absorber-mount"],
+      "attributes": []
+    },
+    {
+      "doc_id": "chassis-ride-004",
+      "title": "悬架舒适性调校规范",
+      "authority": "official",
+      "path": "raw/docs/chassis-ride-004.md",
+      "versions": [
+        {"version": "v2.0", "status": "active", "effective": "2026-09-15", "superseded_by": null}
+      ],
+      "mentions": ["suspension-ride-comfort", "wheel-alignment"],
+      "attributes": []
+    },
+    {
+      "doc_id": "thermal-safety-002",
+      "title": "热安全规范",
+      "authority": "official",
+      "path": "raw/docs/thermal-safety-002.md",
+      "versions": [
+        {"version": "v2.1", "status": "active", "effective": "2026-06-01", "superseded_by": null},
+        {"version": "v2.2", "status": "active", "effective": "2027-01-01", "superseded_by": null}
+      ],
+      "mentions": ["thermal-runaway-warning", "battery-thermal-management"],
+      "attributes": [
+        {"entity": "thermal-runaway-warning", "key": "alarm_threshold_celsius", "value": 55, "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "battery-thermal-005",
+      "title": "电池热管理设计指南",
+      "authority": "official",
+      "path": "raw/docs/battery-thermal-005.md",
+      "versions": [
+        {"version": "v1.3", "status": "active", "effective": "2026-08-01", "superseded_by": null}
+      ],
+      "mentions": ["battery-thermal-management"],
+      "attributes": [
+        {"entity": "battery-thermal-management", "key": "coolant_temp_target", "value": "25°C", "scope": "all"},
+        {"entity": "battery-thermal-management", "key": "alarm_threshold_celsius", "value": 60, "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "coolant-spec-v1",
+      "title": "冷却液规格（旧版）",
+      "authority": "internal",
+      "path": "raw/docs/coolant-spec-v1.md",
+      "versions": [
+        {"version": "v1.0", "status": "superseded", "effective": "2025-12-01", "superseded_by": "coolant-spec-v2/v2.0"}
+      ],
+      "mentions": ["coolant-spec"],
+      "attributes": [
+        {"entity": "coolant-spec", "key": "coolant_type", "value": "G12++", "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "coolant-spec-v2",
+      "title": "冷却液规格 2026",
+      "authority": "official",
+      "path": "raw/docs/coolant-spec-v2.md",
+      "versions": [
+        {"version": "v2.0", "status": "active", "effective": "2026-09-01", "superseded_by": null}
+      ],
+      "mentions": ["coolant-spec"],
+      "attributes": [
+        {"entity": "coolant-spec", "key": "coolant_type", "value": "G13", "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "hvac-policy-2025",
+      "title": "除霜策略 2025",
+      "authority": "internal",
+      "path": "raw/docs/hvac-policy-2025.md",
+      "versions": [
+        {"version": "v1.0", "status": "superseded", "effective": "2025-10-01", "superseded_by": "hvac-policy-2026/v2.0"}
+      ],
+      "mentions": ["hvac-defog-policy"],
+      "attributes": [
+        {"entity": "hvac-defog-policy", "key": "auto_defog_temp_threshold", "value": "3°C", "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "hvac-policy-2026",
+      "title": "除霜策略 2026",
+      "authority": "official",
+      "path": "raw/docs/hvac-policy-2026.md",
+      "versions": [
+        {"version": "v2.0", "status": "active", "effective": "2026-10-01", "superseded_by": null}
+      ],
+      "mentions": ["hvac-defog-policy"],
+      "attributes": [
+        {"entity": "hvac-defog-policy", "key": "auto_defog_temp_threshold", "value": "5°C", "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "policy-009",
+      "title": "天窗控制策略 2026",
+      "authority": "official",
+      "path": "raw/docs/policy-009.md",
+      "versions": [
+        {"version": "v2.1", "status": "active", "effective": "2026-11-01", "superseded_by": null}
+      ],
+      "mentions": ["sunroof-policy"],
+      "attributes": [
+        {"entity": "sunroof-policy", "key": "anti_pinch_force_n", "value": 100, "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "ota-policy-007",
+      "title": "OTA 升级策略",
+      "authority": "official",
+      "path": "raw/docs/ota-policy-007.md",
+      "versions": [
+        {"version": "v2.0", "status": "active", "effective": "2026-10-15", "superseded_by": null}
+      ],
+      "mentions": ["ota-update-policy"],
+      "attributes": [
+        {"entity": "ota-update-policy", "key": "rollback_window_minutes", "value": 30, "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "ee-architecture-001",
+      "title": "电子电气架构规范",
+      "authority": "official",
+      "path": "raw/docs/ee-architecture-001.md",
+      "versions": [
+        {"version": "v1.0", "status": "active", "effective": "2026-07-01", "superseded_by": null}
+      ],
+      "mentions": ["can-bus-timeout", "soc-estimation", "brake-ebooster", "seat-heating"],
+      "attributes": [
+        {"entity": "can-bus-timeout", "key": "timeout_ms", "value": 200, "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "soc-safety-006",
+      "title": "SOC 安全规范",
+      "authority": "official",
+      "path": "raw/docs/soc-safety-006.md",
+      "versions": [
+        {"version": "v1.2", "status": "active", "effective": "2026-11-01", "superseded_by": null}
+      ],
+      "mentions": ["soc-estimation", "soc-display-policy"],
+      "attributes": [
+        {"entity": "soc-estimation", "key": "soc_accuracy_threshold", "value": "3%", "scope": "all"}
+      ]
+    },
+    {
+      "doc_id": "soc-display-guideline-008",
+      "title": "SOC 显示体验指南",
+      "authority": "internal",
+      "path": "raw/docs/soc-display-guideline-008.md",
+      "versions": [
+        {"version": "v1.0", "status": "active", "effective": "2026-10-01", "superseded_by": null}
+      ],
+      "mentions": ["soc-display-policy"],
+      "attributes": [
+        {"entity": "soc-display-policy", "key": "soc_accuracy_threshold", "value": "5%", "scope": "all"}
+      ]
+    }
+  ]
+}

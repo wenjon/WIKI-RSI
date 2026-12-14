@@ -1,0 +1,38 @@
+export const DEFAULT_SCHEDULE = {
+  mode: 'manual',
+  timezone: 'Asia/Shanghai',
+  preview_count: 3,
+  jobs: [
+    {
+      id: 'incremental',
+      tier: 'quick',
+      trigger: 'on_change',
+      debounce_minutes: 10,
+      enabled: true,
+      scope: 'dirty-pages',
+      requires_llm: false,
+      budget: { max_pages: 50, max_minutes: 5, max_llm_calls: 0 },
+    },
+    {
+      id: 'nightly',
+      tier: 'nightly',
+      trigger: 'daily',
+      local_time: '02:30',
+      enabled: true,
+      scope: 'deterministic-full',
+      requires_llm: false,
+      budget: { max_pages: 2000, max_minutes: 10, max_llm_calls: 0 },
+    },
+    {
+      id: 'weekly',
+      tier: 'deep',
+      trigger: 'weekly',
+      by_day: 'SUN',
+      local_time: '03:30',
+      enabled: false,
+      scope: 'deep-semantic',
+      requires_llm: true,
+      budget: { max_pages: 100, max_minutes: 30, max_llm_calls: 100 },
+    },
+  ],
+};

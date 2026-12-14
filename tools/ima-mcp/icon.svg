@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="IMA knowledge base connector icon">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2B8A80"/>
+      <stop offset="1" stop-color="#174E4A"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="24" fill="url(#bg)"/>
+  <path d="M30 46 C42 41 52 41 64 47 C76 41 86 41 98 46 L98 88 C86 83 76 83 64 89 C52 83 42 83 30 88 Z" fill="#F7F6F0"/>
+  <path d="M64 47 L64 89" stroke="#D9DDD7" stroke-width="3"/>
+  <circle cx="44" cy="59" r="6" fill="#C17B24"/>
+  <circle cx="84" cy="59" r="6" fill="#C17B24"/>
+  <circle cx="64" cy="76" r="6" fill="#23766F"/>
+  <path d="M49 61 L59 73" stroke="#23766F" stroke-width="2.5"/>
+  <path d="M79 61 L69 73" stroke="#23766F" stroke-width="2.5"/>
+  <path d="M44 65 L84 65" stroke="#C17B24" stroke-width="2" stroke-dasharray="4 4"/>
+</svg>

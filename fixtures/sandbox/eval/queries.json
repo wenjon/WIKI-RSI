@@ -1,0 +1,29 @@
+{
+  "frozen_at": "2026-12-10T00:00:00Z",
+  "queries": [
+    {"query_id": "Q01", "query": "悬架异响按什么顺序排查", "expected_pages": ["chassis-noise-troubleshooting"], "coverage": false},
+    {"query_id": "Q02", "query": "稳定杆衬套的扭矩是多少", "expected_pages": ["stabilizer-bushing", "chassis-noise-troubleshooting"], "coverage": false},
+    {"query_id": "Q03", "query": "减震器顶胶怎么检查", "expected_pages": ["shock-absorber-mount"], "coverage": false},
+    {"query_id": "Q04", "query": "天窗怎么用钥匙开启", "expected_pages": ["sunroof-policy"], "coverage": false},
+    {"query_id": "Q05", "query": "车机升级卡住不动怎么办", "expected_pages": ["ota-update-policy"], "coverage": false},
+    {"query_id": "Q06", "query": "冷却液用什么型号", "expected_pages": ["coolant-spec"], "coverage": false},
+    {"query_id": "Q07", "query": "电池热管理的冷却回路怎么控制", "expected_pages": ["battery-thermal-management"], "coverage": false},
+    {"query_id": "Q08", "query": "热失控报警温度阈值是多少", "expected_pages": ["thermal-runaway-warning"], "coverage": false},
+    {"query_id": "Q09", "query": "SOC 估算精度要求", "expected_pages": ["soc-estimation"], "coverage": false},
+    {"query_id": "Q10", "query": "SOC 显示精度和估算有什么差别", "expected_pages": ["soc-display-policy", "soc-estimation"], "coverage": false},
+    {"query_id": "Q11", "query": "四轮定位参数怎么调", "expected_pages": ["wheel-alignment"], "coverage": false},
+    {"query_id": "Q12", "query": "CAN 总线通信超时怎么排查", "expected_pages": ["can-bus-timeout"], "coverage": false},
+    {"query_id": "Q13", "query": "除霜模式什么时候自动开启", "expected_pages": ["hvac-defog-policy"], "coverage": false},
+    {"query_id": "Q14", "query": "底盘异响和稳定杆衬套有关系吗", "expected_pages": ["chassis-noise-troubleshooting", "stabilizer-bushing"], "coverage": false},
+    {"query_id": "Q15", "query": "整车 OTA 升级失败如何回滚", "expected_pages": ["ota-update-policy"], "coverage": false},
+    {"query_id": "Q16", "query": "电池热失控预警分几级", "expected_pages": ["thermal-runaway-warning"], "coverage": false},
+    {"query_id": "Q17", "query": "冷却液更换周期是多久", "expected_pages": ["coolant-spec"], "coverage": false},
+    {"query_id": "Q18", "query": "天窗防夹功能怎么测试", "expected_pages": ["sunroof-policy"], "coverage": false},
+    {"query_id": "Q19", "query": "电子助力器故障怎么处理", "expected_pages": ["brake-ebooster"], "coverage": true},
+    {"query_id": "Q20", "query": "座椅加热不热怎么排查", "expected_pages": ["seat-heating"], "coverage": true},
+    {"query_id": "Q21", "query": "12V 蓄电池亏电怎么排查", "expected_pages": ["12v-battery-drain"], "coverage": true},
+    {"query_id": "Q22", "query": "充电口盖打不开怎么办", "expected_pages": ["charge-port-emergency"], "coverage": true},
+    {"query_id": "Q23", "query": "悬架舒适性和减震器顶胶的关系", "expected_pages": ["suspension-ride-comfort", "shock-absorber-mount"], "coverage": false},
+    {"query_id": "Q24", "query": "电池热管理冷却液温度目标是多少", "expected_pages": ["battery-thermal-management"], "coverage": false}
+  ]
+}

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wiki RSI v0.3 · 知识库自修正控制台</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">WR</div>
+      <div>
+        <h1>Wiki RSI <span class="version">v0.3</span></h1>
+        <p class="tagline">让知识库自己发现缺口，但由人来决定怎么改</p>
+      </div>
+    </div>
+    <div class="top-meta" id="top-meta"></div>
+  </header>
+
+  <main>
+    <section class="hero card">
+      <div>
+        <p class="eyebrow">演示沙箱 · 冻结真值 · Git 可回滚</p>
+        <h2>先看见问题，再决定改不改</h2>
+        <p class="hero-text">
+          系统从 14 个预埋缺陷里自动发现 15 条缺口，生成属性级候选；低风险修复由演示策略自动通过，
+          高风险和证据不足的提案留在这里给人工审核。所有写入都进 Git，可一键回滚。
+        </p>
+      </div>
+      <div class="hero-actions">
+        <button id="refresh-btn" class="btn">刷新数据</button>
+        <button id="apply-btn" class="btn primary">应用已通过的候选</button>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis"></section>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="review" class="tab active">审核台</button>
+      <button data-tab="gaps" class="tab">缺口地图</button>
+      <button data-tab="wiki" class="tab">知识库</button>
+      <button data-tab="history" class="tab">变更历史</button>
+      <button data-tab="report" class="tab">评测报告</button>
+      <button data-tab="schedule" class="tab">扫描计划</button>
+    </nav>
+
+    <section id="panel-review" class="panel"></section>
+    <section id="panel-gaps" class="panel hidden"></section>
+    <section id="panel-wiki" class="panel hidden"></section>
+    <section id="panel-history" class="panel hidden"></section>
+    <section id="panel-report" class="panel hidden"></section>
+    <section id="panel-schedule" class="panel hidden"></section>
+  </main>
+
+  <dialog id="modify-dialog">
+    <form method="dialog" class="dialog-body">
+      <h3>修改后通过</h3>
+      <p class="muted">编辑候选的 JSON 内容；保存后会以“修改后通过”进入待应用状态。</p>
+      <textarea id="modify-text" spellcheck="false" rows="14"></textarea>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="modify-cancel">取消</button>
+        <button type="button" class="btn primary" id="modify-save">保存修改</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="page-dialog">
+    <form method="dialog" class="dialog-body">
+      <h3 id="page-dialog-title">页面</h3>
+      <div id="page-dialog-meta" class="muted"></div>
+      <pre id="page-dialog-body" class="page-body"></pre>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="page-dialog-close">关闭</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="footer">
+    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。设计文档见 <code>openspec/changes/</code>（v0.3 扫描计划默认手动）。</span>
+    <span id="footer-time"></span>
+  </footer>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IMA knowledge base",
+    "description": "Read-only MCP access to Tencent IMA knowledge bases and notes.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IMA 知识库",
+    "description": "通过本地 MCP 网关只读访问腾讯 IMA 知识库与笔记。",
+    "detail": "docs/DETAIL.md"
+  }
+}

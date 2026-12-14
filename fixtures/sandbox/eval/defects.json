@@ -1,0 +1,120 @@
+{
+  "frozen_at": "2026-12-10T00:00:00Z",
+  "checksum": "sha256:e4d362cc4a4506e87ed60b597a22ff948b9d620f33107321226fc14527dee2dc",
+  "defects": [
+    {
+      "defect_id": "D01",
+      "page_id": "suspension-ride-comfort",
+      "gap_type": "broken_link",
+      "attribute": null,
+      "locator": "body [[减震器顶胶安装]]",
+      "note": "链接指向不存在的页面，应替换为 shock-absorber-mount"
+    },
+    {
+      "defect_id": "D02",
+      "page_id": "chassis-noise-troubleshooting",
+      "gap_type": "broken_link",
+      "attribute": null,
+      "locator": "body [[hvac-defog-policy-v1]]",
+      "note": "旧版页面链接，应替换为 hvac-defog-policy"
+    },
+    {
+      "defect_id": "D03",
+      "page_id": "sunroof-policy",
+      "gap_type": "alias_missing",
+      "attribute": "alias",
+      "locator": "raw/docs/policy-009.md 开天窗",
+      "note": "页面缺少“开天窗”别名"
+    },
+    {
+      "defect_id": "D04",
+      "page_id": "ota-update-policy",
+      "gap_type": "alias_missing",
+      "attribute": "alias",
+      "locator": "raw/docs/ota-policy-007.md 车机升级",
+      "note": "页面缺少“车机升级”别名"
+    },
+    {
+      "defect_id": "D05",
+      "page_id": "coolant-spec",
+      "gap_type": "stale_content",
+      "attribute": null,
+      "locator": "sources.coolant-spec-v1/v1.0",
+      "note": "来源 v1.0 已被 coolant-spec-v2/v2.0 替代，页面未更新且 valid_to 已过期"
+    },
+    {
+      "defect_id": "D06",
+      "page_id": "hvac-defog-policy",
+      "gap_type": "stale_content",
+      "attribute": null,
+      "locator": "sources.hvac-policy-2025/v1.0",
+      "note": "来源 v1.0 已被 hvac-policy-2026/v2.0 替代，阈值由 3°C 调整为 5°C"
+    },
+    {
+      "defect_id": "D07",
+      "page_id": "brake-ebooster",
+      "gap_type": "entity_missing",
+      "attribute": null,
+      "locator": "raw/index.json ee-architecture-001 mentions",
+      "note": "术语表实体被架构文档提及但没有页面"
+    },
+    {
+      "defect_id": "D08",
+      "page_id": "seat-heating",
+      "gap_type": "entity_missing",
+      "attribute": null,
+      "locator": "raw/index.json ee-architecture-001 mentions",
+      "note": "术语表实体被架构文档提及但没有页面"
+    },
+    {
+      "defect_id": "D09",
+      "page_id": "soc-estimation",
+      "gap_type": "cross_page_conflict",
+      "attribute": "soc_accuracy_threshold",
+      "locator": "attributes.soc_accuracy_threshold",
+      "note": "与 soc-display-policy 的 5% 口径不一致（估算 3% vs 显示 5%），需裁决是否同一属性"
+    },
+    {
+      "defect_id": "D10",
+      "page_id": "soc-display-policy",
+      "gap_type": "cross_page_conflict",
+      "attribute": "soc_accuracy_threshold",
+      "locator": "attributes.soc_accuracy_threshold",
+      "note": "与 soc-estimation 的 3% 口径不一致"
+    },
+    {
+      "defect_id": "D11",
+      "page_id": "thermal-runaway-warning",
+      "gap_type": "cross_page_conflict",
+      "attribute": "alarm_threshold_celsius",
+      "locator": "attributes.alarm_threshold_celsius",
+      "note": "与 battery-thermal-management 的 60°C 报警阈值冲突"
+    },
+    {
+      "defect_id": "D12",
+      "page_id": "battery-thermal-management",
+      "gap_type": "cross_page_conflict",
+      "attribute": "alarm_threshold_celsius",
+      "locator": "attributes.alarm_threshold_celsius",
+      "note": "与 thermal-runaway-warning 的 55°C 报警阈值冲突"
+    },
+    {
+      "defect_id": "D13",
+      "page_id": null,
+      "gap_type": "coverage_gap",
+      "attribute": null,
+      "locator": "query:12V 蓄电池亏电怎么排查",
+      "query": "12V 蓄电池亏电怎么排查",
+      "note": "知识库没有 12V 蓄电池亏电页面"
+    },
+    {
+      "defect_id": "D14",
+      "page_id": null,
+      "gap_type": "coverage_gap",
+      "attribute": null,
+      "locator": "query:充电口盖打不开怎么办",
+      "query": "充电口盖打不开怎么办",
+      "note": "知识库没有充电口盖应急开启页面"
+    }
+  ]
+}

@@ -1,0 +1,131 @@
+{
+  "generated_at": "2026-12-10T00:00:00Z",
+  "entities": [
+    {
+      "id": "chassis-noise-troubleshooting",
+      "title": "底盘异响排查",
+      "type": "rule",
+      "surface_forms": ["底盘异响", "悬架异响"],
+      "summary": "按稳定杆衬套、减震器顶胶、减震器本体顺序排查底盘异响"
+    },
+    {
+      "id": "stabilizer-bushing",
+      "title": "稳定杆衬套",
+      "type": "entity",
+      "surface_forms": ["稳定杆衬套", "衬套"],
+      "summary": "前悬架稳定杆衬套，标准扭矩 45 N·m"
+    },
+    {
+      "id": "shock-absorber-mount",
+      "title": "减震器顶胶",
+      "type": "entity",
+      "surface_forms": ["减震器顶胶", "顶胶"],
+      "summary": "前悬架减震器顶胶，安装面间隙限值 0.5 mm"
+    },
+    {
+      "id": "suspension-ride-comfort",
+      "title": "悬架舒适性评价",
+      "type": "rule",
+      "surface_forms": ["悬架舒适性", "舒适性评价"],
+      "summary": "悬架冲击强度、余振与顶胶安装质量的评价方法"
+    },
+    {
+      "id": "wheel-alignment",
+      "title": "四轮定位参数",
+      "type": "rule",
+      "surface_forms": ["四轮定位", "定位参数"],
+      "summary": "前轮外倾角与前束角标准值"
+    },
+    {
+      "id": "battery-thermal-management",
+      "title": "电池热管理",
+      "type": "concept",
+      "surface_forms": ["电池热管理", "电池冷却"],
+      "summary": "液冷电池包冷却回路与目标温度控制"
+    },
+    {
+      "id": "thermal-runaway-warning",
+      "title": "热失控报警",
+      "type": "rule",
+      "surface_forms": ["热失控报警", "热失控预警"],
+      "summary": "电芯温度报警阈值与二级切断逻辑"
+    },
+    {
+      "id": "coolant-spec",
+      "title": "冷却液规格",
+      "type": "rule",
+      "surface_forms": ["冷却液", "冷却液规格"],
+      "summary": "冷却液型号、冰点与更换周期"
+    },
+    {
+      "id": "hvac-defog-policy",
+      "title": "除霜策略",
+      "type": "rule",
+      "surface_forms": ["除霜策略", "除雾"],
+      "summary": "自动除霜开启条件与风量策略"
+    },
+    {
+      "id": "ota-update-policy",
+      "title": "OTA 升级策略",
+      "type": "rule",
+      "surface_forms": ["OTA", "整车升级", "车机升级"],
+      "summary": "OTA 升级失败回滚窗口与电量条件"
+    },
+    {
+      "id": "can-bus-timeout",
+      "title": "CAN 总线超时排查",
+      "type": "rule",
+      "surface_forms": ["CAN 超时", "总线超时"],
+      "summary": "CAN 报文超时判定与排查顺序"
+    },
+    {
+      "id": "soc-estimation",
+      "title": "SOC 估算",
+      "type": "concept",
+      "surface_forms": ["SOC 估算", "荷电状态估算"],
+      "summary": "SOC 估算算法与精度要求"
+    },
+    {
+      "id": "soc-display-policy",
+      "title": "SOC 显示策略",
+      "type": "rule",
+      "surface_forms": ["SOC 显示"],
+      "summary": "仪表 SOC 平滑显示与低电量提示"
+    },
+    {
+      "id": "sunroof-policy",
+      "title": "天窗控制策略",
+      "type": "rule",
+      "surface_forms": ["天窗", "开天窗"],
+      "summary": "天窗遥控/语音开启与防夹策略"
+    },
+    {
+      "id": "brake-ebooster",
+      "title": "电子助力器",
+      "type": "entity",
+      "surface_forms": ["电子助力器", "EBooster", "刹车助力器"],
+      "summary": "电子助力制动系统，来自电子电气架构文档的提及实体"
+    },
+    {
+      "id": "seat-heating",
+      "title": "座椅加热",
+      "type": "entity",
+      "surface_forms": ["座椅加热", "座椅加热功能"],
+      "summary": "座舱座椅加热功能，来自电子电气架构文档的提及实体"
+    },
+    {
+      "id": "12v-battery-drain",
+      "title": "12V 蓄电池亏电",
+      "type": "concept",
+      "surface_forms": ["12V 蓄电池", "蓄电池亏电", "低压蓄电池"],
+      "summary": "低压蓄电池亏电排查（当前知识库缺少页面）"
+    },
+    {
+      "id": "charge-port-emergency",
+      "title": "充电口盖应急开启",
+      "type": "concept",
+      "surface_forms": ["充电口盖", "充电口盖打不开", "充电口盖应急开启"],
+      "summary": "充电口盖无法电动开启时的应急拉线操作（当前知识库缺少页面）"
+    }
+  ]
+}

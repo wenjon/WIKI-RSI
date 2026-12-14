@@ -1,0 +1,24 @@
+{
+  "name": "wiki-rsi",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "LLM Wiki RSI v0.3 - 缺口检测/候选审核/回归门禁与可选手动激活的扫描调度演示",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "demo": "node src/commands/demo.mjs",
+    "reset": "node src/commands/reset.mjs",
+    "serve": "node src/commands/serve.mjs",
+    "query": "node src/commands/query.mjs",
+    "eval": "node src/commands/eval.mjs",
+    "detect": "node src/commands/detect.mjs",
+    "propose": "node src/commands/propose.mjs",
+    "apply": "node src/commands/apply.mjs",
+    "rollback": "node src/commands/rollback.mjs",
+    "scan": "node src/commands/scan.mjs",
+    "schedule:plan": "node src/commands/schedule-plan.mjs",
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs"
+  }
+}

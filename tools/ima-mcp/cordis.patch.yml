@@ -1,0 +1,11 @@
+- insert:
+    - id: ima-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: ima
+        transport: stdio
+        command: node
+        args:
+          - 'D:/github/WIKI-RSI/tools/ima-mcp/server.mjs'
+        failOnStartupError: true
+        toolCallTimeoutMs: 60000
