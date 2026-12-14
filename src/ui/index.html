@@ -3,83 +3,137 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wiki RSI v0.3 · 知识库自修正控制台</title>
+  <title>Wiki RSI · 知识库盘点与治理控制台</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
-      <div class="logo">WR</div>
-      <div>
-        <h1>Wiki RSI <span class="version">v0.3</span></h1>
-        <p class="tagline">让知识库自己发现缺口，但由人来决定怎么改</p>
+    <div class="topbar-left">
+      <div class="brand">
+        <div class="brand-logo">WR</div>
+        <span>Wiki RSI</span>
+        <span class="version-pill">v0.3</span>
       </div>
+      <div class="meta-pills" id="top-meta"></div>
     </div>
-    <div class="top-meta" id="top-meta"></div>
+    <div class="topbar-actions">
+      <button id="refresh-btn" class="btn ghost" title="刷新数据">刷新</button>
+      <button id="scan-btn" class="btn">立即扫描</button>
+      <button id="apply-btn" class="btn primary">应用已通过 <span id="approved-count">0</span></button>
+    </div>
   </header>
 
-  <main>
-    <section class="hero card">
-      <div>
-        <p class="eyebrow">演示沙箱 · 冻结真值 · Git 可回滚</p>
-        <h2>先看见问题，再决定改不改</h2>
-        <p class="hero-text">
-          系统从 14 个预埋缺陷里自动发现 15 条缺口，生成属性级候选；低风险修复由演示策略自动通过，
-          高风险和证据不足的提案留在这里给人工审核。所有写入都进 Git，可一键回滚。
-        </p>
+  <main class="container">
+    <section class="overview-grid" aria-label="知识库盘点">
+      <div class="card inventory-card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">知识库资产盘点</div>
+            <div class="card-subtitle">按资产角色查看健康分布；点击层级筛选下方审核队列</div>
+          </div>
+          <span class="pill health-pill" id="health-score">健康度 —</span>
+        </div>
+        <div class="kpi-strip" id="inventory-kpis"></div>
+        <div id="inventory-bar"></div>
+        <div class="layer-list" id="layer-list"></div>
       </div>
-      <div class="hero-actions">
-        <button id="refresh-btn" class="btn">刷新数据</button>
-        <button id="apply-btn" class="btn primary">应用已通过的候选</button>
+
+      <div class="card funnel-card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">防腐烂治理流水线</div>
+            <div class="card-subtitle">发现缺口 → 生成候选 → 分级处置 → 写入 Git</div>
+          </div>
+          <span class="pill warning-pill" id="pending-badge">待人工审核 —</span>
+        </div>
+        <div class="funnel-steps" id="funnel-steps"></div>
+        <div class="funnel-branch" id="funnel-branch"></div>
+        <div class="outcome-grid" id="funnel-outcome"></div>
+        <div class="schedule-bar" id="schedule-bar"></div>
       </div>
     </section>
 
-    <section class="kpis" id="kpis"></section>
+    <section class="workspace" aria-label="治理工作台">
+      <div class="tabs-bar">
+        <div class="view-tabs" role="tablist" aria-label="工作台视图">
+          <button class="view-tab active" data-view="review" role="tab" aria-selected="true">审核工作台</button>
+          <button class="view-tab" data-view="atlas" role="tab" aria-selected="false">知识库全景</button>
+          <button class="view-tab" data-view="evolution" role="tab" aria-selected="false">演进与评测</button>
+        </div>
+        <div class="filter-hint" id="filter-hint">当前筛选：待处理提案</div>
+      </div>
 
-    <nav class="tabs" id="tabs">
-      <button data-tab="review" class="tab active">审核台</button>
-      <button data-tab="gaps" class="tab">缺口地图</button>
-      <button data-tab="wiki" class="tab">知识库</button>
-      <button data-tab="history" class="tab">变更历史</button>
-      <button data-tab="report" class="tab">评测报告</button>
-      <button data-tab="schedule" class="tab">扫描计划</button>
-    </nav>
+      <div class="workspace-view" id="view-review" role="tabpanel">
+        <div class="workbench">
+          <div class="card queue-card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">修订提案队列</div>
+                <div class="card-subtitle" id="queue-count">0 条</div>
+              </div>
+              <div class="queue-filters" id="queue-filters"></div>
+            </div>
+            <div class="queue-list" id="queue-list"></div>
+          </div>
+          <div class="card detail-card" id="review-detail"></div>
+        </div>
+      </div>
 
-    <section id="panel-review" class="panel"></section>
-    <section id="panel-gaps" class="panel hidden"></section>
-    <section id="panel-wiki" class="panel hidden"></section>
-    <section id="panel-history" class="panel hidden"></section>
-    <section id="panel-report" class="panel hidden"></section>
-    <section id="panel-schedule" class="panel hidden"></section>
+      <div class="workspace-view hidden" id="view-atlas" role="tabpanel">
+        <div class="workbench">
+          <div class="card tree-card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">知识库全景地图</div>
+                <div class="card-subtitle" id="tree-count">按资产角色分组</div>
+              </div>
+            </div>
+            <div class="atlas-search">
+              <input id="atlas-search" type="search" placeholder="搜索页面、别名或标签" autocomplete="off" />
+            </div>
+            <div id="atlas-tree"></div>
+          </div>
+          <div class="card doc-card" id="atlas-document"></div>
+        </div>
+      </div>
+
+      <div class="workspace-view hidden" id="view-evolution" role="tabpanel">
+        <div class="evolution-grid">
+          <div class="card timeline-card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Git 变更轨迹</div>
+                <div class="card-subtitle">每次修订都可追溯并回滚</div>
+              </div>
+            </div>
+            <div id="history-list"></div>
+          </div>
+          <div class="evolution-side">
+            <div class="card" id="evolution-metrics"></div>
+            <div class="card" id="schedule-detail"></div>
+            <div class="card" id="query-card"></div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <footer class="footer">
+    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。v0.3 扫描计划默认手动模式。</span>
+    <span id="footer-time"></span>
+  </footer>
 
   <dialog id="modify-dialog">
     <form method="dialog" class="dialog-body">
       <h3>修改后通过</h3>
-      <p class="muted">编辑候选的 JSON 内容；保存后会以“修改后通过”进入待应用状态。</p>
-      <textarea id="modify-text" spellcheck="false" rows="14"></textarea>
+      <p class="muted">编辑候选的 JSON 内容。保存后会先通过审核，再写入 Git；门禁未通过时会保留为待应用。</p>
+      <textarea id="modify-text" spellcheck="false" rows="16"></textarea>
       <div class="dialog-actions">
         <button type="button" class="btn" id="modify-cancel">取消</button>
-        <button type="button" class="btn primary" id="modify-save">保存修改</button>
+        <button type="button" class="btn primary" id="modify-save">保存并写入</button>
       </div>
     </form>
   </dialog>
-
-  <dialog id="page-dialog">
-    <form method="dialog" class="dialog-body">
-      <h3 id="page-dialog-title">页面</h3>
-      <div id="page-dialog-meta" class="muted"></div>
-      <pre id="page-dialog-body" class="page-body"></pre>
-      <div class="dialog-actions">
-        <button type="button" class="btn" id="page-dialog-close">关闭</button>
-      </div>
-    </form>
-  </dialog>
-
-  <footer class="footer">
-    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。设计文档见 <code>openspec/changes/</code>（v0.3 扫描计划默认手动）。</span>
-    <span id="footer-time"></span>
-  </footer>
 
   <script src="/app.js" type="module"></script>
 </body>

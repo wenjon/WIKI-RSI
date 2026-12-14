@@ -3,17 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureWork, DEFAULT_WORK, readJson, readEvents, workPaths, appendEvent } from '../lib/state.mjs';
-import { loadStore } from '../lib/store.mjs';
+import { loadStore, serializePageObject } from '../lib/store.mjs';
 import { loadGlossary } from '../lib/glossary.mjs';
 import { buildSearchIndex, query } from '../lib/query.mjs';
 import { readCandidates } from '../lib/candidates.mjs';
 import { recordReview, readReviews } from '../lib/review.mjs';
-import { rollbackBatch, readBatches } from '../lib/pageops.mjs';
+import { applyOperations, rollbackBatch, readBatches } from '../lib/pageops.mjs';
 import { applyWithRegressionGate } from '../lib/regression.mjs';
 import { loadTruth, matchTruthToGaps, loadReports } from '../lib/metrics.mjs';
 import { gateCandidates } from '../lib/gates.mjs';
 import { recomputeFinalReport } from '../lib/evaluate.mjs';
-import { head, log as gitLog } from '../lib/git.mjs';
+import { fileAt, head, log as gitLog } from '../lib/git.mjs';
 import { parseArgs } from '../lib/cli.mjs';
 import { createScheduler } from '../lib/scheduler.mjs';
 import { loadSchedule, planSchedule } from '../lib/schedule.mjs';
@@ -161,6 +161,55 @@ function buildState() {
   };
 }
 
+function candidateFile(candidate) {
+  const pageId = candidate.operation === 'CREATE_PAGE'
+    ? candidate.proposed_value?.page?.id
+    : candidate.page_id;
+  return pageId ? `wiki/${pageId}.md` : null;
+}
+
+function buildCandidateDiff(workDir, candidate) {
+  const file = candidateFile(candidate);
+  if (!file) return { candidate_id: candidate.candidate_id, file: null, before: null, after: null };
+
+  if (candidate.status === 'applied' && candidate.applied_commit) {
+    return {
+      candidate_id: candidate.candidate_id,
+      file,
+      before: fileAt(workDir, `${candidate.applied_commit}^`, file),
+      after: fileAt(workDir, candidate.applied_commit, file),
+      status: candidate.status,
+      commit: candidate.applied_commit,
+    };
+  }
+
+  if (candidate.status === 'rejected') {
+    return {
+      candidate_id: candidate.candidate_id,
+      file,
+      before: null,
+      after: null,
+      status: candidate.status,
+      note: '候选已驳回，未生成待审核变更。',
+    };
+  }
+
+  const store = loadStore(workDir);
+  const glossary = loadGlossary(workDir);
+  const before = fs.existsSync(path.join(workDir, file)) ? fs.readFileSync(path.join(workDir, file), 'utf8') : null;
+  const result = applyOperations(store, [candidate], glossary, workDir);
+  const page = result.pages.get(candidate.operation === 'CREATE_PAGE'
+    ? candidate.proposed_value.page.id
+    : candidate.page_id);
+  return {
+    candidate_id: candidate.candidate_id,
+    file,
+    before,
+    after: page ? serializePageObject(page) : null,
+    status: candidate.status,
+  };
+}
+
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/health') {
@@ -168,6 +217,17 @@ async function handleApi(req, res, url) {
   }
   if (req.method === 'GET' && route === '/api/state') {
     return sendJson(res, 200, buildState());
+  }
+  if (req.method === 'GET' && route === '/api/candidate-diff') {
+    const id = (url.searchParams.get('id') ?? '').trim();
+    if (!id) return sendJson(res, 400, { error: '缺少候选 id' });
+    const candidate = readCandidates(workDir).find((c) => c.candidate_id === id);
+    if (!candidate) return sendJson(res, 404, { error: '候选不存在' });
+    try {
+      return sendJson(res, 200, buildCandidateDiff(workDir, candidate));
+    } catch (error) {
+      return sendJson(res, 400, { error: `生成候选预览失败：${error.message}` });
+    }
   }
   if (req.method === 'GET' && route === '/api/schedule') {
     const schedule = loadSchedule(workDir);
@@ -300,7 +360,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Wiki RSI 审核控制台已启动：http://${host}:${port}`);
+  console.log(`Wiki RSI 治理控制台已启动：http://${host}:${port}`);
   console.log(`工作区：${workDir}（HEAD ${head(workDir) ?? '无'}）`);
   console.log(`扫描调度：${scheduler.status().mode === 'active' ? '已激活（持续调度）' : '手动模式（不自动运行）'}`);
   console.log('仅监听本机回环地址，不对外网开放。按 Ctrl+C 停止。');

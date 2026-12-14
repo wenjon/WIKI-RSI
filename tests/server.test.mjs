@@ -64,7 +64,23 @@ test('HTTP 控制台：静态页、健康检查、状态与问答 API', async ()
 
     const index = await fetch(`${BASE}/`).then((r) => r.text());
     assert.match(index, /Wiki RSI/);
-    assert.match(index, /审核台/);
+    assert.match(index, /治理控制台/);
+    assert.match(index, /知识库盘点/);
+
+    const pendingDiff = await fetch(`${BASE}/api/candidate-diff?id=cand-05`).then((r) => r.json());
+    assert.equal(pendingDiff.candidate_id, 'cand-05');
+    assert.equal(pendingDiff.file, 'wiki/12v-battery-drain.md');
+    assert.equal(pendingDiff.before, null);
+    assert.match(pendingDiff.after, /12V 蓄电池亏电/);
+
+    const appliedDiff = await fetch(`${BASE}/api/candidate-diff?id=cand-01`).then((r) => r.json());
+    assert.equal(appliedDiff.candidate_id, 'cand-01');
+    assert.ok(appliedDiff.before);
+    assert.ok(appliedDiff.after);
+    assert.ok(appliedDiff.after.length > appliedDiff.before.length);
+
+    const missingDiff = await fetch(`${BASE}/api/candidate-diff?id=cand-99`);
+    assert.equal(missingDiff.status, 404);
 
     const query = await fetch(`${BASE}/api/query?q=${encodeURIComponent('颠簸路面底盘异响怎么排查？')}`).then((r) => r.json());
     assert.equal(query.coverage_gap, false);
