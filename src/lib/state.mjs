@@ -30,6 +30,8 @@ export function workPaths(workDir = DEFAULT_WORK) {
     scanRuns: path.join(workDir, 'state', 'scan-runs.jsonl'),
     scanLock: path.join(workDir, 'state', 'scan.lock'),
     events: path.join(workDir, 'state', 'events.jsonl'),
+    interactions: path.join(workDir, 'state', 'interactions.jsonl'),
+    liveGaps: path.join(workDir, 'state', 'gaps-live.json'),
     summary: path.join(workDir, 'state', 'summary.json'),
     log: path.join(workDir, 'wiki', 'log.md'),
     indexPath: path.join(workDir, 'wiki', 'index.md'),

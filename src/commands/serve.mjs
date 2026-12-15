@@ -18,6 +18,7 @@ import { parseArgs } from '../lib/cli.mjs';
 import { createScheduler } from '../lib/scheduler.mjs';
 import { loadSchedule, planSchedule } from '../lib/schedule.mjs';
 import { readScanRuns, runScan } from '../lib/scanner.mjs';
+import { buildGapReport, readInteractions, readLiveGaps, recordInteraction } from '../lib/interactions.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(HERE, '..', 'ui');
@@ -112,6 +113,9 @@ function buildState() {
   const reviews = readReviews(workDir);
   const gapsFinal = readJson(path.join(p.state, 'gaps-final.json'), { gaps: [] }).gaps ?? [];
   const eventList = readEvents(workDir).slice(-120).reverse();
+  const interactions = readInteractions(workDir);
+  const liveGaps = readLiveGaps(workDir);
+  const gapReport = buildGapReport(workDir);
   return {
     generated_at: new Date().toISOString(),
     work_dir: workDir,
@@ -128,6 +132,8 @@ function buildState() {
       applied: candidates.filter((c) => c.status === 'applied').length,
       rejected: candidates.filter((c) => c.status === 'rejected').length,
       batches: batches.length,
+      interactions: interactions.length,
+      live_gaps: liveGaps.length,
     },
     pages: [...store.pages.values()].map((page) => ({
       id: page.id,
@@ -157,6 +163,9 @@ function buildState() {
     reviews,
     batches,
     events: eventList,
+    interactions: interactions.slice(-60).reverse(),
+    live_gaps: liveGaps,
+    gap_report: gapReport,
     eval_latest: readJson(path.join(p.state, 'eval-latest.json'), null),
   };
 }
@@ -260,6 +269,32 @@ async function handleApi(req, res, url) {
     const glossary = loadGlossary(workDir);
     const index = buildSearchIndex(store);
     return sendJson(res, 200, query(store, glossary, index, question));
+  }
+  if (req.method === 'GET' && route === '/api/interactions') {
+    return sendJson(res, 200, {
+      interactions: readInteractions(workDir).slice(-60).reverse(),
+      live_gaps: readLiveGaps(workDir),
+    });
+  }
+  if (req.method === 'POST' && route === '/api/interactions') {
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = recordInteraction(workDir, {
+        type: body.type ?? 'query',
+        text: body.text ?? body.q,
+        title: body.title ?? null,
+        page_id: body.page_id ?? null,
+        parent_id: body.parent_id ?? null,
+        actor: body.actor ?? '工程师',
+      });
+      return sendJson(res, 200, { ok: true, ...result });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/gap-report') {
+    return sendJson(res, 200, { gaps: buildGapReport(workDir) });
   }
   if (req.method === 'POST' && route === '/api/review') {
     const body = await parseBody(req, res);

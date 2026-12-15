@@ -4,7 +4,7 @@ import { tokenize, normalizeKey } from './tokenize.mjs';
 import { authorityWeight } from './glossary.mjs';
 import { writeJson, readJson, todayISO, workPaths } from './state.mjs';
 
-const OPERATIONS = ['ADD_ALIAS', 'REPLACE_LINK', 'UPDATE_SOURCE', 'MARK_STALE', 'ADD_CONFLICT', 'CREATE_PAGE'];
+const OPERATIONS = ['ADD_ALIAS', 'REPLACE_LINK', 'UPDATE_SOURCE', 'MARK_STALE', 'ADD_CONFLICT', 'CREATE_PAGE', 'APPEND_SECTION'];
 
 function evidenceDocs(gap, store) {
   const ids = new Set();
@@ -337,6 +337,16 @@ export function updateCandidate(workDir, candidate) {
   const stateFile = path.join(p.state, 'candidates.json');
   const state = readJson(stateFile, { candidates: [] });
   state.candidates = state.candidates.map((c) => (c.candidate_id === candidate.candidate_id ? candidate : c));
+  writeJson(stateFile, state);
+  return candidate;
+}
+
+export function appendCandidate(workDir, candidate) {
+  const p = workPaths(workDir);
+  writeJson(path.join(p.staging, `${candidate.candidate_id}.json`), candidate);
+  const stateFile = path.join(p.state, 'candidates.json');
+  const state = readJson(stateFile, { candidates: [] });
+  state.candidates = [...state.candidates.filter((item) => item.candidate_id !== candidate.candidate_id), candidate];
   writeJson(stateFile, state);
   return candidate;
 }

@@ -1,8 +1,8 @@
-# Wiki RSI v0.3 扫描计划
+# Wiki RSI v0.4 交互捕获与实时缺口
 
 **让知识库自己发现缺口，但改不改由人决定。**
 
-这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了扫描计划：默认手动、不自动跑；把 `mode` 改为 `active` 后，运行中的控制台会自动重载并开始按计划巡检。
+这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了默认手动的扫描计划；v0.4 再把工程师的真实提问、追问和备注接进闭环：低置信度提问自动生成实时缺口，备注先生成暂存候选，仍然要过门禁、人工审核和 Git。
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
@@ -25,6 +25,9 @@ npm run schedule:plan
 
 # 4) 显式跑一次夜间扫描（不创建计时器）
 npm run scan -- --tier nightly --trigger manual
+
+# 5) 直接看缺口报告（只读 API）
+curl http://127.0.0.1:8787/api/gap-report
 ```
 
 `npm run demo` 会依次做：
@@ -63,26 +66,62 @@ npm run scan -- --tier nightly --trigger manual
 
 ## 2. 治理控制台
 
-启动 `npm run serve` 后，控制台不再把功能平铺成标签页，而是分成**顶部状态栏 → 首屏盘点与漏斗 → 三个工作视图**：
+启动 `npm run serve` 后，控制台不再把功能平铺成标签页，而是分成**顶部状态栏 → 首屏盘点与漏斗 → 四个工作视图**：
 
 ### 2.1 首屏：先看清资产健康，再看治理流水线
 
 - **知识库资产盘点**：活跃页、查询命中率、缺陷修复率、提案精确率四个指标；一条按健康状态着色的资产条；MOC、Playbooks、Domains、`_staging`、`_archive` 五层资产清单。点击目录会过滤审核队列。
 - **防腐烂治理流水线**：从「扫描发现缺口」到「生成修订候选」「低风险自动通过」「待人工审核」的四段漏斗，并附复检命中、未覆盖查询、门禁通过、候选采纳率。下方常驻增量扫描与全量体检的调度状态；手动模式下明确显示「手动调度模式」。
 
-### 2.2 三个工作视图
+### 2.2 四个工作视图
 
 | 视图 | 能做什么 |
 | --- | --- |
 | **审核与缺口工作台**（默认） | 左侧按风险分组队列：高风险待裁决、过期修订、暂存转正、常规修订、已处理记录；右侧是真实的 Markdown 红绿 Diff、门禁逐条结果、触发证据和引用影响面。操作有「批准并写入 Git」「修改后通过」「驳回并归档」；已写入项显示批次与提交，可跳到演进视图回滚。 |
 | **知识库全景地图** | 左侧是带状态圆点的 MOC / Playbooks / Domains / `_staging` 文件树和搜索框；右侧是渲染后的 Wiki 正文与页面体检档案（更新时间、版本、被引用次数、检索命中、来源属性、最近修订）。`[[wiki-link]]` 可直接跳页。 |
 | **评测与演进历史** | 左侧 Git 提交时间轴，右侧是基线 → 终态指标对比、只读扫描计划、批次回滚入口和检索验证。指标条同时标出基线位置和变化量，不只展示终值。 |
+| **缺口与交互** | 左侧是合并扫描缺口与实时缺口的报告：总数/待补/已挂候选/已写入/来自交互统计，按状态和来源筛选，选中后展示“缺什么、为什么缺、建议从哪补”、证据与关联候选。右侧上方是提问/追问沙箱和备注捕获表单，下方是最近交互日志；文档入口显示 `state/interactions.jsonl`。 |
 
 控制台只监听 `127.0.0.1:8787`，不对外网开放；所有写操作都走同一个本地 Git 沙箱，不接触真实仓库。
 
 ![知识库全景：文件树、Markdown 正文与页面体检档案](docs/screenshot-console-atlas.png)
 
 ![评测与演进：Git 时间轴、指标趋势、扫描计划与检索验证](docs/screenshot-console-evolution.png)
+
+### 2.3 交互捕获与缺口报告（v0.4）
+
+“缺口与交互”页把工程师现场信号接进治理流程，闭环是：
+
+```text
+工程师提问/追问 ──► interactions.jsonl
+        │                   │
+        │ coverage_gap      └─► 实时缺口 gaps-live.json
+        ▼                            │
+   缺口报告（扫描 + 实时）◄───────────┘
+        │
+        └─► 备注捕获 ──► 暂存候选 ──► 门禁 ──► 人工审核 ──► 追加章节 / 新建页 ──► Git
+```
+
+- **提问不会只停在沙箱里。** 每次提问都写入 `.work/state/interactions.jsonl`，保存原始文本、实际检索问题、置信度、证据覆盖、Top 页面和时间；追问会继承父问题，避免上下文丢失。
+- **低置信度自动生成缺口。** 当查询返回 `coverage_gap=true`，系统创建实时缺口并合并重复提问：同一归一化问题只保留一个缺口，累计出现次数和关联交互。
+- **缺口报告回答三个问题。** 每条缺口都有“缺什么 / 为什么缺 / 建议从哪补”，并展示证据、Top 页面、关联候选及其状态；报告是扫描缺口 + 实时缺口的只读投影，不缓存、不自动改状态。
+- **备注不直接写 wiki。** 未选页面时生成高风险 `CREATE_PAGE` 草稿候选；选择已有页面时生成中风险 `APPEND_SECTION` 候选。候选保持 `pending`，先过白名单/目标页/保护页/备注内容/备注去重门禁，再进人工审核。
+- **审核后仍然走 Git。** `APPEND_SECTION` 只向目标页正文末尾追加“工程师备注”章节和变更记录，不覆盖 frontmatter 或现有正文；批准后由现有批次应用流程写页面、回归检查并提交。
+
+交互 API：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `POST` | `/api/interactions` | 记录 `query` / `followup` / `note`；备注返回候选和缺口 |
+| `GET` | `/api/interactions` | 最近交互与实时缺口 |
+| `GET` | `/api/gap-report` | 统一缺口报告，只读 |
+
+```json
+POST /api/interactions
+{ "type": "query", "text": "12V 蓄电池亏电怎么排查" }
+```
+
+返回 `ok=true`、`interaction`、`result` 和可选的 `gap`。备注请求同理，只生成候选，不写页面。`GET /api/state` 也会带最近交互、实时缺口和 `gap_report`，控制台一次加载。
 
 ---
 
@@ -111,7 +150,7 @@ npm run scan -- --tier nightly --trigger manual
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐
-│ 5. 九类门禁           │  白名单、结构、目标页、来源、版本、保护页…
+│ 5. 门禁校验           │  白名单、结构、目标页、来源、版本、保护页、备注…
 └──────────┬───────────┘
            ▼
 ┌──────────────────────┐
@@ -131,16 +170,17 @@ npm run scan -- --tier nightly --trigger manual
 └──────────────────────┘
 ```
 
-### 八个关键设计决定
+### 九个关键设计决定
 
 1. **先冻结真值，再检测。** `fixtures/sandbox/eval/defects.json` 有 14 条预埋缺陷和 SHA-256 校验和。检测器只能读页面/来源，不能读答案；评测时再加载真值，避免"对着答案写检测器"。
-2. **禁止自由改写。** 候选操作只有 `ADD_ALIAS`、`REPLACE_LINK`、`UPDATE_SOURCE`、`MARK_STALE`、`ADD_CONFLICT`、`CREATE_PAGE` 六种；正文改写不在白名单里，必须人来。
+2. **禁止自由改写。** 候选操作只有 `ADD_ALIAS`、`REPLACE_LINK`、`UPDATE_SOURCE`、`MARK_STALE`、`ADD_CONFLICT`、`CREATE_PAGE` 和 v0.4 新增的 `APPEND_SECTION` 七种；自由正文改写不在白名单里，必须人来。`APPEND_SECTION` 只追加带交互来源的工程师备注章节，仍需审核。
 3. **过期只标记，不自动改正文。** 来源过期时把页面标成 `stale` 并记录原因，正文修订留给人工，避免自动生成错误内容。
 4. **未来版本提醒会被门禁拦住。** 沙箱里有一条 2027 年才生效的来源，检测器会提示"未来版本"，但 `effective` 门禁不会让它在 2026 年被应用，这是故意保留的误报，用来说明门禁不是摆设。
 5. **回答必须带引用，证据不足就说不知道。** 证据覆盖率低于校准阈值（0.15）时返回 `coverage_gap`，而不是硬编一个答案。
 6. **每批一个 Git commit，回滚就是 revert。** 应用与回滚都留痕，事件流、批次 JSON、页面 diff 都能审计。
 7. **先预检，再提交。** v0.2 把待应用候选放到临时副本里真实演一遍并复算终态；查询命中率或修复率下降就阻断，正式工作区、候选状态和 Git 历史都不动。详见 [v0.2 提案](openspec/changes/wiki-rsi-v0-2-regression-gate/proposal.md)。
 8. **扫描默认不自动跑，手动激活才生效。** v0.3 的计划配置默认 `mode: manual`，`serve`/`demo`/测试不会创建执行扫描的计时器；把 `state/schedule.json` 改成 `mode: active` 后，运行中的控制台会自动重载并在下一次检查时启动，改回 `manual` 立即停止。详见 [v0.3 提案](openspec/changes/wiki-rsi-v0-3-scan-schedule/proposal.md)。
+9. **交互先记录，备注先提案。** v0.4 把提问、追问和备注当作使用信号，而不是直接写库：低置信度提问自动进缺口报告，备注转成待审核候选；所有正式写入仍走门禁、人工和 Git。详见 [v0.4 提案](openspec/changes/wiki-rsi-v0-4-interaction-capture/proposal.md)。
 
 ### 扫描计划（v0.3）
 
@@ -240,7 +280,7 @@ npm run apply -- --reviewer demo
 npm run rollback -- --batch <batch-id>
 npm run schedule:plan         # 只读查看未来扫描计划
 npm run scan -- --tier nightly --trigger manual   # 显式扫描一次，不创建计时器
-npm test                      # 38 个测试，含回归门禁、HTTP 控制台和扫描调度测试
+npm test                      # 46 个测试，含回归门禁、HTTP 控制台、扫描调度和交互捕获测试
 ```
 
 运行环境：Node.js ≥ 20（本机验证为 v25.7.0），**零运行时依赖**，不需要 `npm install` 安装业务包。
@@ -263,19 +303,20 @@ npm test                      # 38 个测试，含回归门禁、HTTP 控制台�
 │  │  ├─ query.mjs        检索、抽取式回答、覆盖率
 │  │  ├─ detectors.mjs    六类缺口检测
 │  │  ├─ candidates.mjs   候选生成、置信度
-│  │  ├─ gates.mjs        九类门禁
+│  │  ├─ gates.mjs        门禁校验（白名单、结构、目标页、备注等）
 │  │  ├─ review.mjs       三态审核
 │  │  ├─ pageops.mjs      应用批次、Git、回滚
 │  │  ├─ regression.mjs   回归策略、隔离预检、阻断
 │  │  ├─ metrics.mjs      冻结真值、指标、报告
 │  │  ├─ schedule.mjs     扫描计划配置、校验、纯函数计划器
 │  │  ├─ scheduler.mjs    可选本地调度器、配置热加载
-│  │  └─ scanner.mjs      扫描执行、锁、运行记录、候选合并
+│  │  ├─ scanner.mjs      扫描执行、锁、运行记录、候选合并
+│  │  └─ interactions.mjs 交互日志、实时缺口、备注候选、缺口报告
 │  ├─ commands/           demo / serve / query / eval / detect / propose / apply / rollback / reset / scan / schedule-plan
 │  └─ ui/                 控制台（原生 HTML/CSS/JS，无构建步骤）
 ├─ fixtures/sandbox/      合成知识库、来源、术语表、冻结真值、24 条查询
-├─ tests/                 38 个 node:test 测试
-├─ openspec/              OpenSpec 设计文档（变更 + 六个能力规格）
+├─ tests/                 46 个 node:test 测试
+├─ openspec/              OpenSpec 设计文档（变更 + 能力规格）
 ├─ docs/                  架构图、设计速读
 └─ .work/                 运行时沙箱（自动生成，内含独立 Git 仓库）
 ```
@@ -303,6 +344,10 @@ npm test                      # 38 个测试，含回归门禁、HTTP 控制台�
 - [v0.3 扫描计划提案](openspec/changes/wiki-rsi-v0-3-scan-schedule/proposal.md)
 - [v0.3 设计](openspec/changes/wiki-rsi-v0-3-scan-schedule/design.md)
 - [扫描调度规格](openspec/changes/wiki-rsi-v0-3-scan-schedule/specs/scan-scheduling/spec.md)
+- [v0.4 交互捕获提案](openspec/changes/wiki-rsi-v0-4-interaction-capture/proposal.md)
+- [v0.4 设计](openspec/changes/wiki-rsi-v0-4-interaction-capture/design.md)
+- [交互捕获规格](openspec/changes/wiki-rsi-v0-4-interaction-capture/specs/interaction-capture/spec.md)
+- [缺口报告规格](openspec/changes/wiki-rsi-v0-4-interaction-capture/specs/gap-report/spec.md)
 
 校验命令：
 
@@ -310,6 +355,7 @@ npm test                      # 38 个测试，含回归门禁、HTTP 控制台�
 openspec validate wiki-rsi-v0-1 --strict
 openspec validate wiki-rsi-v0-2-regression-gate --strict
 openspec validate wiki-rsi-v0-3-scan-schedule --strict
+openspec validate wiki-rsi-v0-4-interaction-capture --strict
 openspec validate --all --strict
 ```
 
@@ -325,7 +371,7 @@ openspec validate --all --strict
 - 自动通过策略是**演示用**，不能直接搬到真实审核流程。
 - 回归预检以“当前最新终态”为参照，复制整个 `.work` 再评测；本地单人使用，没有并发锁、队列和强制绕过。
 - "修复率 71.4%"不是 100%：2 条覆盖不足需要补来源/补页面，2 条过期只标记、正文等人工，1 条未来版本被门禁挡住。
-- v0.3 已补可选本地调度器；未实现真实 LLM 深度检查、系统级 cron/常驻服务、真实文档接入、raw→wiki 编译、增量索引、多人协作、权限模型和生产级评测集。扫描锁只覆盖扫描，不覆盖审核/应用全流程。
+- v0.4 已补交互日志、实时缺口和备注候选；未实现反馈自适应（用缺口自动扩查询集）、外部聊天渠道接入、50–80 页扩展、手动 Markdown 编辑器、远程 Git、多人协作、权限模型和生产级评测集。交互日志只追加不清理，备注候选也不会自动补正式来源。
 
 ## 8. 安全与隐私
 
@@ -359,6 +405,14 @@ npm run reset
 **为什么终态还有 5 条缺口？**
 
 2 条覆盖不足（缺来源/缺页面，留人工）、2 条过期（只标记不改正文）、1 条未来版本（门禁拦截）。这是设计上的"诚实残差"，不是没跑完。
+
+**工程师备注会直接写进 wiki 吗？**
+
+不会。备注先写交互日志，再生成 `CREATE_PAGE` 或 `APPEND_SECTION` 暂存候选；候选保持 `pending`，必须通过门禁和人工审核，最后才由批次应用写入页面并提交 Git。`APPEND_SECTION` 只追加“工程师备注”章节，不覆盖正文。
+
+**缺口报告的数据从哪来？**
+
+报告是只读投影：扫描缺口来自 `.work/state/gaps.json`，实时缺口来自 `.work/state/gaps-live.json`，候选关联来自 `state/candidates.json`。每次读取都重新合并，不缓存、不修改缺口状态；刷新控制台即可看到候选审核后的最新状态。
 
 **测试会不会动我的数据？**
 

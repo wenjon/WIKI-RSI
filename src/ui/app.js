@@ -5,6 +5,7 @@ const TYPE_LABELS = {
   entity_missing: '术语缺页',
   cross_page_conflict: '跨页冲突',
   coverage_gap: '覆盖不足',
+  engineer_note: '工程师备注',
 };
 
 const OP_LABELS = {
@@ -14,6 +15,7 @@ const OP_LABELS = {
   MARK_STALE: '标记过期',
   ADD_CONFLICT: '标记冲突',
   CREATE_PAGE: '新建页面',
+  APPEND_SECTION: '追加章节',
 };
 
 const RISK_LABELS = {
@@ -21,6 +23,17 @@ const RISK_LABELS = {
   medium: '中风险',
   low: '低风险',
 };
+
+const GAP_STATUS_LABELS = {
+  open: '待补',
+  pending: '已挂候选',
+  applied: '已写入',
+  rejected: '候选已驳回',
+};
+
+const SEVERITY_LABELS = { high: '高严重度', medium: '中严重度', low: '低严重度' };
+
+const INTERACTION_LABELS = { query: '提问', followup: '追问', note: '备注' };
 
 const STATUS_LABELS = {
   active: '正常',
@@ -56,6 +69,8 @@ const GATE_LABELS = {
   conflict: '冲突属性',
   alias: '别名去重',
   rate: '频率限制',
+  note_content: '备注内容',
+  note_duplicate: '备注去重',
 };
 
 const EVIDENCE_LABELS = {
@@ -63,6 +78,7 @@ const EVIDENCE_LABELS = {
   page: '页面',
   query: '查询',
   glossary: '术语',
+  interaction: '交互',
 };
 
 const REJECT_REASONS = {
@@ -82,7 +98,7 @@ const LAYER_DEFS = [
   { id: 'archive', name: '_archive / 归档', desc: '历史快照与回退入口' },
 ];
 
-const VIEWS = new Set(['review', 'atlas', 'evolution']);
+const VIEWS = new Set(['review', 'atlas', 'evolution', 'gaps']);
 const app = {
   data: null,
   schedule: null,
@@ -95,6 +111,10 @@ const app = {
   atlasQuery: '',
   queryText: '',
   queryResult: null,
+  lastQueryInteractionId: null,
+  gapFilter: 'all',
+  selectedGap: null,
+  notePageId: '',
   modifyId: null,
 };
 
@@ -178,6 +198,18 @@ function candidates() {
 
 function batches() {
   return app.data?.batches ?? [];
+}
+
+function gapReports() {
+  return app.data?.gap_report ?? [];
+}
+
+function interactions() {
+  return app.data?.interactions ?? [];
+}
+
+function latestQueryInteraction() {
+  return interactions().find((item) => item.type === 'query' || item.type === 'followup') ?? null;
 }
 
 function pageById(pageId) {
@@ -351,6 +383,7 @@ function renderTop() {
   $('#top-meta').innerHTML = [
     '<span class="pill">repo <strong>wiki-rsi</strong></span>',
     `<span class="pill">HEAD <strong>${esc(head)}</strong></span>`,
+    `<span class="pill">交互 <strong>${app.data.counts?.interactions ?? 0}</strong></span>`,
     '<span class="pill sandbox">沙箱模式 · Git 可回滚</span>',
     next
       ? `<span class="pill">体检 <strong>${esc(next)}</strong></span>`
@@ -467,6 +500,7 @@ function funnelCounts() {
     applied: app.data?.counts?.applied ?? 0,
     pending: app.data?.counts?.pending ?? 0,
     rejected: app.data?.counts?.rejected ?? 0,
+    live_gaps: app.data?.counts?.live_gaps ?? 0,
     passed: app.data?.summary?.gate_summary?.passed ?? 0,
     failed: app.data?.summary?.gate_summary?.failed ?? 0,
   };
@@ -517,6 +551,7 @@ function renderFunnel() {
     <span class="branch-item"><span class="branch-dot" style="background:var(--amber)"></span>人工待审 ${counts.pending}</span>
     <span class="branch-item"><span class="branch-dot" style="background:var(--red)"></span>门禁拦截 ${counts.failed || counts.rejected}</span>
     <span class="branch-item"><span class="branch-dot" style="background:#94a3b8"></span>已驳回 ${counts.rejected}</span>
+    <span class="branch-item"><span class="branch-dot" style="background:var(--amber)"></span>实时缺口 ${counts.live_gaps}</span>
   `;
   const hitCount = typeof final.query_hits === 'number' ? final.query_hits : (typeof final.query_hit_rate === 'number' ? Math.round(final.query_hit_rate * 24) : 0);
   const queryTotal = typeof final.query_total === 'number' ? final.query_total : 24;
@@ -991,6 +1026,169 @@ function renderScheduleDetail() {
   `;
 }
 
+function gapFilteredList() {
+  const all = gapReports();
+  if (app.gapFilter === 'open') return all.filter((gap) => gap.status === 'open');
+  if (app.gapFilter === 'pending') return all.filter((gap) => gap.status === 'pending');
+  if (app.gapFilter === 'applied') return all.filter((gap) => gap.status === 'applied');
+  if (app.gapFilter === 'interaction') return all.filter((gap) => gap.source === 'interaction');
+  if (app.gapFilter === 'scan') return all.filter((gap) => gap.source === 'scan');
+  return all;
+}
+
+function gapItem(gap) {
+  const selected = gap.gap_id === app.selectedGap;
+  const source = gap.source === 'interaction'
+    ? (gap.gap_type === 'engineer_note' ? '备注捕获' : '实时提问')
+    : '扫描';
+  return `
+    <button type="button" class="gap-item ${selected ? 'selected' : ''}" data-gap="${esc(gap.gap_id)}">
+      <div class="gap-item-top">
+        <span class="badge ${typeTone(gap.gap_type)}">${esc(TYPE_LABELS[gap.gap_type] ?? gap.gap_type)}</span>
+        <span class="gap-source">${esc(source)}</span>
+      </div>
+      <div class="gap-item-what">${esc(gap.what ?? gap.target ?? gap.gap_id)}</div>
+      <div class="gap-item-meta">
+        <span class="badge ${gap.status === 'open' ? 'badge-amber' : gap.status === 'applied' ? 'badge-green' : 'badge-blue'}">${esc(GAP_STATUS_LABELS[gap.status] ?? gap.status)}</span>
+        <span>${esc(SEVERITY_LABELS[gap.severity] ?? '')}${gap.candidate_ids?.length ? ` · 候选 ${gap.candidate_ids.length}` : ''}</span>
+      </div>
+    </button>
+  `;
+}
+
+function gapDetail(gap) {
+  if (!gap) return '<div class="gap-detail-empty">选择左侧缺口查看“缺什么 / 为何缺 / 建议从何补全”。</div>';
+  const evidence = (gap.evidence ?? []).map((item) => `
+    <div class="evidence-row"><span class="evidence-kind">${esc(EVIDENCE_LABELS[item.kind] ?? item.kind ?? '证据')}</span><span>${esc(item.text ?? item.locator ?? '')}</span></div>
+  `).join('');
+  const candidates = (gap.candidate_ids ?? []).map((candidateId) => {
+    const candidate = candidateById(candidateId);
+    const status = candidate ? CANDIDATE_STATUS_LABELS[candidate.status] ?? candidate.status : '已归档';
+    return `<button type="button" class="btn sm" data-candidate="${esc(candidateId)}">${esc(candidateId)} · ${esc(status)}</button>`;
+  }).join('');
+  const contextBits = [];
+  if (gap.context?.confidence !== undefined) contextBits.push(`综合置信度 ${pct(gap.context.confidence)}`);
+  if (gap.context?.evidence_score !== undefined) contextBits.push(`证据覆盖 ${pct(gap.context.evidence_score)}`);
+  if (gap.occurrences > 1) contextBits.push(`重复出现 ${gap.occurrences} 次`);
+  if (gap.interaction_id) contextBits.push(`交互 ${gap.interaction_id}`);
+  return `
+    <div class="gap-detail-head">
+      <div>
+        <div class="detail-title">${esc(TYPE_LABELS[gap.gap_type] ?? '知识缺口')}诊断</div>
+        <div class="detail-sub">${esc(gap.gap_id)} · ${esc(gap.target ?? '')}</div>
+      </div>
+      <div class="detail-badges">
+        <span class="badge ${typeTone(gap.gap_type)}">${esc(TYPE_LABELS[gap.gap_type] ?? gap.gap_type)}</span>
+        <span class="badge ${gap.status === 'open' ? 'badge-amber' : 'badge-blue'}">${esc(GAP_STATUS_LABELS[gap.status] ?? gap.status)}</span>
+      </div>
+    </div>
+    <div class="gap-three">
+      <div class="gap-section"><div class="gap-section-label">缺什么</div><p>${esc(gap.what ?? '—')}</p></div>
+      <div class="gap-section"><div class="gap-section-label">为何缺</div><p>${esc(gap.why ?? '—')}</p></div>
+      <div class="gap-section"><div class="gap-section-label">建议从何补全</div><p>${esc(gap.suggestion ?? '—')}</p></div>
+    </div>
+    ${contextBits.length ? `<div class="gap-context">${contextBits.map((bit) => `<span class="badge badge-muted">${esc(bit)}</span>`).join('')}</div>` : ''}
+    <div class="gap-evidence"><div class="gap-section-label">证据</div>${evidence || '<div class="muted">暂无结构化证据。</div>'}</div>
+    <div class="gap-candidates">
+      <div class="gap-section-label">关联候选</div>
+      <div class="gap-candidate-actions">${candidates || '<span class="muted">尚未生成候选；可在本页下方用工程师备注生成草稿。</span>'}</div>
+    </div>
+    <div class="gap-detail-foot">最近观测 ${esc(fmtTime(gap.last_seen_at ?? gap.created_at))} · 来源 ${esc(gap.source ?? 'scan')}</div>
+  `;
+}
+
+function renderNotePageOptions() {
+  const select = $('#note-page');
+  if (!select) return;
+  const current = app.notePageId || select.value;
+  const options = pages()
+    .filter((page) => page.type !== 'index')
+    .map((page) => `<option value="${esc(page.id)}">${esc(page.title)}${page.status !== 'active' ? ` · ${esc(STATUS_LABELS[page.status] ?? page.status)}` : ''}</option>`)
+    .join('');
+  select.innerHTML = `<option value="">新建页面草稿</option>${options}`;
+  if (current && pages().some((page) => page.id === current)) select.value = current;
+  else select.value = '';
+}
+
+function renderInteractionLog() {
+  const logs = interactions().slice(0, 12);
+  $('#interaction-count').textContent = `${interactions().length} 条`;
+  if (!logs.length) {
+    $('#interaction-log').innerHTML = '<div class="queue-empty">还没有工程师交互。上方提问或写下备注后，记录会出现在这里。</div>';
+    return;
+  }
+  $('#interaction-log').innerHTML = logs.map((item) => {
+    const kind = item.type === 'note' ? '备注' : item.type === 'followup' ? '追问' : '提问';
+    const confidence = item.result?.confidence;
+    const gapButton = item.gap_id ? `<button type="button" class="badge badge-amber gap-jump" data-gap="${esc(item.gap_id)}">查看缺口</button>` : '';
+    const candidateButton = item.capture_candidate_id ? `<button type="button" class="badge badge-blue gap-jump" data-candidate="${esc(item.capture_candidate_id)}">查看候选</button>` : '';
+    return `
+      <div class="interaction-row">
+        <div class="interaction-row-top">
+          <span class="badge ${item.type === 'note' ? 'badge-blue' : item.type === 'followup' ? 'badge-amber' : 'badge-muted'}">${esc(INTERACTION_LABELS[item.type] ?? kind)}</span>
+          <span class="interaction-actor">${esc(item.actor ?? '工程师')}</span>
+          <span class="muted">${esc(fmtTime(item.at))}</span>
+        </div>
+        <div class="interaction-row-text">${esc(item.title ? `${item.title} · ${item.text}` : item.text)}</div>
+        <div class="interaction-row-meta">
+          ${confidence !== undefined ? `<span>置信 ${pct(confidence)}</span>` : ''}
+          ${item.result?.coverage_gap ? '<span class="badge badge-amber">覆盖不足</span>' : ''}
+          ${gapButton}${candidateButton}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderGapReport() {
+  if (!app.data) return;
+  const all = gapReports();
+  const filtered = gapFilteredList();
+  const counts = {
+    open: all.filter((gap) => gap.status === 'open').length,
+    pending: all.filter((gap) => gap.status === 'pending').length,
+    applied: all.filter((gap) => gap.status === 'applied').length,
+    interaction: all.filter((gap) => gap.source === 'interaction').length,
+  };
+  $('#gap-stats').innerHTML = `
+    <div class="gap-stat"><strong>${all.length}</strong><span>总缺口</span></div>
+    <div class="gap-stat"><strong>${counts.open}</strong><span>待补</span></div>
+    <div class="gap-stat"><strong>${counts.pending}</strong><span>已挂候选</span></div>
+    <div class="gap-stat"><strong>${counts.applied}</strong><span>已写入</span></div>
+    <div class="gap-stat"><strong>${counts.interaction}</strong><span>来自交互</span></div>
+  `;
+  const filters = [
+    { key: 'all', label: '全部' },
+    { key: 'open', label: '待补' },
+    { key: 'pending', label: '已挂候选' },
+    { key: 'applied', label: '已写入' },
+    { key: 'interaction', label: '实时缺口' },
+    { key: 'scan', label: '扫描缺口' },
+  ];
+  $('#gap-filters').innerHTML = filters.map((filter) => {
+    const count = filter.key === 'all' ? all.length : gapReports().filter((gap) => {
+      if (filter.key === 'open') return gap.status === 'open';
+      if (filter.key === 'pending') return gap.status === 'pending';
+      if (filter.key === 'applied') return gap.status === 'applied';
+      if (filter.key === 'interaction') return gap.source === 'interaction';
+      return gap.source === 'scan';
+    }).length;
+    return `<button type="button" class="queue-filter ${app.gapFilter === filter.key ? 'active' : ''}" data-gap-filter="${filter.key}">${filter.label} ${count}</button>`;
+  }).join('');
+  if (!filtered.length) {
+    app.selectedGap = null;
+    $('#gap-list').innerHTML = '<div class="queue-empty">当前筛选下没有缺口。</div>';
+    $('#gap-detail').innerHTML = gapDetail(null);
+  } else {
+    if (!filtered.some((gap) => gap.gap_id === app.selectedGap)) app.selectedGap = filtered[0].gap_id;
+    const selected = filtered.find((gap) => gap.gap_id === app.selectedGap) ?? filtered[0];
+    $('#gap-list').innerHTML = filtered.map(gapItem).join('');
+    $('#gap-detail').innerHTML = gapDetail(selected);
+  }
+  renderNotePageOptions();
+  renderInteractionLog();
+}
+
 function renderQueryCard() {
   const result = app.queryResult;
   let body = '<div class="schedule-note">在沙箱里验证检索效果；命中率来自 24 条冻结查询。</div>';
@@ -1004,6 +1202,8 @@ function renderQueryCard() {
       <div class="query-answer">
         <span class="badge ${result.coverage_gap ? 'badge-amber' : 'badge-green'}">${result.coverage_gap ? '覆盖不足' : '已覆盖'}</span>
         <span class="badge badge-muted">${(result.citations ?? []).length} 条引用</span>
+        ${result.interaction_id ? '<span class="badge badge-blue">已记录交互</span>' : ''}
+        ${result.gap_id ? `<button class="badge badge-amber gap-jump" data-gap="${esc(result.gap_id)}">查看实时缺口</button>` : ''}
         <div style="margin-top:5px">${inlineMarkdown(result.answer ?? '暂无回答')}</div>
         <div class="query-top3">Top-3：${esc(top3)}</div>
       </div>
@@ -1012,7 +1212,7 @@ function renderQueryCard() {
   $('#query-card').innerHTML = `
     <div class="card-header">
       <div><div class="card-title">检索验证</div><div class="card-subtitle">用冻结问题检查当前知识库</div></div>
-      <span class="badge badge-blue">/api/query</span>
+      <span class="badge badge-blue">/api/interactions</span>
     </div>
     <form class="query-form" id="query-form">
       <input id="query-input" name="q" type="search" value="${esc(app.queryText)}" placeholder="例如：颠簸路面底盘异响怎么排查？" autocomplete="off" />
@@ -1043,6 +1243,10 @@ function filterHintHtml() {
     return `<span>当前筛选：${esc(labels.join(' / '))}</span>${clear}`;
   }
   if (app.view === 'atlas') return '<span>按资产角色浏览 · 点击页面查看体检档案</span>';
+  if (app.view === 'gaps') {
+    const labels = { all: '全部缺口', open: '待补缺口', pending: '已挂候选', applied: '已写入', interaction: '实时缺口', scan: '扫描缺口' };
+    return `<span>当前筛选：${esc(labels[app.gapFilter] ?? '全部缺口')} · 缺口报告与工程师交互</span>`;
+  }
   return `<span>基线 ${esc(app.data?.summary?.baseline_commit ?? '—')} → 终态 ${esc(app.data?.summary?.final_commit ?? '—')} · 可回滚最新批次</span>`;
 }
 
@@ -1072,6 +1276,7 @@ function renderAll() {
   renderQueue();
   renderAtlas();
   renderEvolution();
+  renderGapReport();
   applyView();
 }
 
@@ -1214,11 +1419,96 @@ async function runQuery(question) {
   app.queryResult = { loading: true };
   renderQueryCard();
   try {
-    app.queryResult = await api(`/api/query?q=${encodeURIComponent(text)}`);
+    const response = await api('/api/interactions', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'query', text, actor: 'ui:engineer' }),
+    });
+    app.queryResult = {
+      ...response.result,
+      interaction_id: response.interaction.interaction_id,
+      gap_id: response.gap?.gap_id ?? null,
+    };
+    app.lastQueryInteractionId = response.interaction.interaction_id;
+    if (response.gap) toast(`已记录提问；覆盖不足，已生成实时缺口 ${response.gap.gap_id}`, 'warn');
+    await refresh();
   } catch (error) {
     app.queryResult = { answer: `查询失败：${error.message}`, top3: '', citations: [], coverage_gap: true };
+    renderQueryCard();
   }
-  renderQueryCard();
+}
+
+async function runInteractionQuery(question, type = 'query') {
+  const text = String(question ?? '').trim();
+  if (!text) {
+    toast('请输入问题或追问', 'warn');
+    return;
+  }
+  const parent = type === 'followup' ? latestQueryInteraction() : null;
+  if (type === 'followup' && !parent) {
+    toast('还没有可追问的提问，请先记录一条提问', 'warn');
+    return;
+  }
+  app.queryText = text;
+  try {
+    const response = await api('/api/interactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        type,
+        text,
+        parent_id: parent?.interaction_id ?? null,
+        actor: 'ui:engineer',
+      }),
+    });
+    app.lastQueryInteractionId = response.interaction.interaction_id;
+    app.queryResult = {
+      ...response.result,
+      interaction_id: response.interaction.interaction_id,
+      gap_id: response.gap?.gap_id ?? null,
+    };
+    if (response.gap) {
+      app.selectedGap = response.gap.gap_id;
+      toast(`交互已记录；覆盖不足，实时缺口 ${response.gap.gap_id} 已进入报告`, 'warn');
+    } else {
+      toast(type === 'followup' ? '追问已记录，父问题已作为上下文' : '提问已记录，当前覆盖充足');
+    }
+    await refresh();
+    switchView('gaps');
+    renderGapReport();
+  } catch (error) {
+    toast(`记录失败：${error.message}`, 'err');
+  }
+}
+
+async function captureNoteFromUi() {
+  const text = String($('#note-text')?.value ?? '').trim();
+  if (text.length < 8) {
+    toast('备注至少需要 8 个字符', 'warn');
+    return;
+  }
+  const title = String($('#note-title')?.value ?? '').trim();
+  const pageId = String($('#note-page')?.value ?? '').trim();
+  try {
+    const response = await api('/api/interactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'note',
+        text,
+        title: title || null,
+        page_id: pageId || null,
+        actor: 'ui:engineer',
+      }),
+    });
+    app.notePageId = '';
+    app.selectedGap = response.gap.gap_id;
+    $('#note-text').value = '';
+    $('#note-title').value = '';
+    await refresh();
+    switchView('gaps');
+    renderGapReport();
+    toast(`备注已捕获为候选 ${response.candidate.candidate_id}；审核通过后才会写入 Git`);
+  } catch (error) {
+    toast(`捕获失败：${error.message}`, 'err');
+  }
 }
 
 function toggleLayer(layerId) {
@@ -1272,10 +1562,31 @@ document.addEventListener('click', async (event) => {
     applyView();
     return;
   }
+  const gapFilterNode = event.target.closest('[data-gap-filter]');
+  if (gapFilterNode) {
+    app.gapFilter = gapFilterNode.dataset.gapFilter;
+    renderGapReport();
+    applyView();
+    return;
+  }
+  const gapNode = event.target.closest('[data-gap]');
+  if (gapNode) {
+    app.selectedGap = gapNode.dataset.gap;
+    if (app.view !== 'gaps') switchView('gaps');
+    renderGapReport();
+    return;
+  }
   const queueItemNode = event.target.closest('[data-candidate]');
   if (queueItemNode) {
     app.selectedCandidate = queueItemNode.dataset.candidate;
+    const selected = candidateById(app.selectedCandidate);
+    if (app.view !== 'review') {
+      app.queueFilter = selected && ['pending', 'approved'].includes(selected.status) ? 'pending' : 'all';
+      switchView('review');
+    }
     renderQueue();
+    renderFunnel();
+    applyView();
     return;
   }
   const pageButton = event.target.closest('[data-page]');
@@ -1323,14 +1634,32 @@ document.addEventListener('click', async (event) => {
 });
 
 document.addEventListener('submit', async (event) => {
-  if (event.target.id !== 'query-form') return;
-  event.preventDefault();
-  await runQuery($('#query-input')?.value ?? '');
+  if (event.target.id === 'query-form') {
+    event.preventDefault();
+    await runQuery($('#query-input')?.value ?? '');
+    return;
+  }
+  if (event.target.id === 'interaction-query-form') {
+    event.preventDefault();
+    const mode = $('#interaction-mode')?.value === 'followup' ? 'followup' : 'query';
+    const input = $('#interaction-input');
+    await runInteractionQuery(input?.value ?? '', mode);
+    if (input && !app.queryResult?.loading) input.value = '';
+    return;
+  }
+  if (event.target.id === 'note-form') {
+    event.preventDefault();
+    await captureNoteFromUi();
+  }
 });
 
 $('#atlas-search')?.addEventListener('input', (event) => {
   app.atlasQuery = event.target.value;
   renderAtlas();
+});
+
+$('#note-page')?.addEventListener('change', (event) => {
+  app.notePageId = event.target.value;
 });
 
 $('#refresh-btn')?.addEventListener('click', () => refresh());

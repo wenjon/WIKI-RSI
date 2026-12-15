@@ -97,6 +97,16 @@ export function gateCandidate(candidate, { store, glossary, today = new Date().t
     checks.push(check('alias', Boolean(alias) && !exists, exists ? `别名已存在: ${alias}` : `别名可新增: ${alias}`));
   }
 
+  if (candidate.operation === 'APPEND_SECTION') {
+    const page = store.get(candidate.page_id);
+    const body = String(candidate.proposed_value?.body ?? '').trim();
+    const duplicate = Boolean(page && body && page.body.includes(body));
+    checks.push(check('note_content', body.length >= 8,
+      body.length >= 8 ? '备注内容有效' : '备注内容为空或过短'));
+    checks.push(check('note_duplicate', !duplicate,
+      duplicate ? '页面中已存在相同备注' : '备注内容未重复'));
+  }
+
   const failed = checks.filter((c) => !c.passed).map((c) => c.rule);
   return {
     passed: failed.length === 0,

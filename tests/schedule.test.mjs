@@ -342,7 +342,7 @@ test('serve 暴露只读计划接口，默认不启动执行计时器', async ()
 
     const index = await fetch(`http://127.0.0.1:${port}/`).then((response) => response.text());
     assert.match(index, /扫描计划/);
-    assert.match(index, /v0.3/);
+    assert.match(index, /v0.4/);
   } finally {
     child.kill();
   }

@@ -18,6 +18,14 @@ export function appendChangelog(body, line) {
   return `${trimmed}\n\n## 变更记录\n- ${line}\n`;
 }
 
+function appendSectionBeforeChangelog(body, section, note) {
+  const marker = '## 变更记录';
+  const block = `## ${section}\n\n${note}`;
+  const index = body.indexOf(marker);
+  if (index === -1) return `${body.trimEnd()}\n\n${block}\n`;
+  return `${body.slice(0, index).trimEnd()}\n\n${block}\n\n${body.slice(index)}`;
+}
+
 export function applyOperations(store, candidates, glossary, workDir) {
   const pages = new Map();
   for (const [id, page] of store.pages) pages.set(id, clone(page));
@@ -42,7 +50,14 @@ export function applyOperations(store, candidates, glossary, workDir) {
     const page = pages.get(candidate.page_id);
     if (!page) throw new Error(`目标页面不存在: ${candidate.page_id}`);
 
-    if (candidate.operation === 'ADD_ALIAS') {
+    if (candidate.operation === 'APPEND_SECTION') {
+      const note = String(value.body ?? '').trim();
+      if (!note) throw new Error('缺少工程师备注内容');
+      if (page.body.includes(note)) throw new Error('页面中已存在相同备注');
+      const section = String(value.section ?? '工程师备注').trim() || '工程师备注';
+      page.body = appendSectionBeforeChangelog(page.body, section, note);
+      page.body = appendChangelog(page.body, `${today} 追加工程师备注（交互 ${value.interaction_id ?? candidate.candidate_id}，候选 ${candidate.candidate_id}）`);
+    } else if (candidate.operation === 'ADD_ALIAS') {
       const alias = value.alias;
       if (!alias) throw new Error('缺少 alias');
       if (!page.aliases.includes(alias)) page.aliases.push(alias);

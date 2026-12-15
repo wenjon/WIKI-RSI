@@ -12,7 +12,7 @@
       <div class="brand">
         <div class="brand-logo">WR</div>
         <span>Wiki RSI</span>
-        <span class="version-pill">v0.3</span>
+        <span class="version-pill">v0.4</span>
       </div>
       <div class="meta-pills" id="top-meta"></div>
     </div>
@@ -57,6 +57,7 @@
       <div class="tabs-bar">
         <div class="view-tabs" role="tablist" aria-label="工作台视图">
           <button class="view-tab active" data-view="review" role="tab" aria-selected="true">审核工作台</button>
+          <button class="view-tab" data-view="gaps" role="tab" aria-selected="false">缺口与交互</button>
           <button class="view-tab" data-view="atlas" role="tab" aria-selected="false">知识库全景</button>
           <button class="view-tab" data-view="evolution" role="tab" aria-selected="false">演进与评测</button>
         </div>
@@ -97,6 +98,66 @@
         </div>
       </div>
 
+      <div class="workspace-view hidden" id="view-gaps" role="tabpanel">
+        <div class="gap-layout">
+          <div class="card gap-list-card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">知识缺口报告</div>
+                <div class="card-subtitle">缺什么 · 为何缺 · 建议从何补全</div>
+              </div>
+            </div>
+            <div class="gap-stats" id="gap-stats"></div>
+            <div class="gap-filters" id="gap-filters"></div>
+            <div class="gap-list" id="gap-list"></div>
+          </div>
+          <div class="card gap-detail-card" id="gap-detail"></div>
+        </div>
+
+        <div class="card interaction-card">
+          <div class="card-header">
+            <div>
+              <div class="card-title">工程师交互沙箱</div>
+              <div class="card-subtitle">提问、追问和备注都会写入 interactions.jsonl；低置信度提问自动进入缺口报告</div>
+            </div>
+            <span class="pill sandbox">state/interactions.jsonl</span>
+          </div>
+          <div class="interaction-grid">
+            <div class="interaction-block">
+              <div class="section-title">提问 / 追问</div>
+              <p class="interaction-note">查询会真实落库；追问会继承上一条提问作为上下文。覆盖不足时不会悄悄过去，而是生成一条实时缺口。</p>
+              <form class="interaction-form" id="interaction-query-form">
+                <input id="interaction-input" type="search" placeholder="例如：低温环境下 SOC 跳变怎么排查？" autocomplete="off" />
+                <select id="interaction-mode" aria-label="交互类型">
+                  <option value="query">提问</option>
+                  <option value="followup">追问上一条</option>
+                </select>
+                <button class="btn primary" type="submit">记录交互</button>
+              </form>
+            </div>
+            <div class="interaction-block">
+              <div class="section-title">备注捕获</div>
+              <p class="interaction-note">备注不会直接写进知识库；它先成为暂存候选，仍要走门禁、审核和 Git 提交。关联已有页面时追加为“工程师备注”章节。</p>
+              <form class="note-form" id="note-form">
+                <div class="note-row">
+                  <input id="note-title" type="text" placeholder="可选标题，例如：低温充电预热策略" autocomplete="off" />
+                  <select id="note-page" aria-label="关联页面">
+                    <option value="">新建页面草稿</option>
+                  </select>
+                </div>
+                <textarea id="note-text" rows="3" placeholder="写下现场结论、适用条件或避坑提醒…" required></textarea>
+                <button class="btn" type="submit">生成候选草稿</button>
+              </form>
+            </div>
+          </div>
+          <div class="interaction-log-head">
+            <span class="section-title">最近交互</span>
+            <span class="muted" id="interaction-count">0 条</span>
+          </div>
+          <div class="interaction-log" id="interaction-log"></div>
+        </div>
+      </div>
+
       <div class="workspace-view hidden" id="view-evolution" role="tabpanel">
         <div class="evolution-grid">
           <div class="card timeline-card">
@@ -119,7 +180,7 @@
   </main>
 
   <footer class="footer">
-    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。v0.3 扫描计划默认手动模式。</span>
+    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。v0.4 交互捕获与实时缺口；扫描计划默认手动模式。</span>
     <span id="footer-time"></span>
   </footer>
 
