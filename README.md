@@ -351,6 +351,9 @@ npm test                      # 46 个测试，含回归门禁、HTTP 控制台�
 - [v0.4 设计](openspec/changes/wiki-rsi-v0-4-interaction-capture/design.md)
 - [交互捕获规格](openspec/changes/wiki-rsi-v0-4-interaction-capture/specs/interaction-capture/spec.md)
 - [缺口报告规格](openspec/changes/wiki-rsi-v0-4-interaction-capture/specs/gap-report/spec.md)
+- [控制台侧栏界面提案](openspec/changes/wiki-rsi-console-sidebar/proposal.md)
+- [控制台侧栏设计](openspec/changes/wiki-rsi-console-sidebar/design.md)
+- [控制台导航规格](openspec/changes/wiki-rsi-console-sidebar/specs/review-console/spec.md)
 
 校验命令：
 
@@ -359,6 +362,7 @@ openspec validate wiki-rsi-v0-1 --strict
 openspec validate wiki-rsi-v0-2-regression-gate --strict
 openspec validate wiki-rsi-v0-3-scan-schedule --strict
 openspec validate wiki-rsi-v0-4-interaction-capture --strict
+openspec validate wiki-rsi-console-sidebar --strict
 openspec validate --all --strict
 ```
 
