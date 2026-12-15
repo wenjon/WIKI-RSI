@@ -7,182 +7,288 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <div class="brand-logo">WR</div>
-        <span>Wiki RSI</span>
-        <span class="version-pill">v0.4</span>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-left">
+          <div class="brand-logo">WR</div>
+          <div class="brand-name">Wiki RSI <span class="version-pill">v0.4</span></div>
+        </div>
+        <span class="pill sandbox">沙箱</span>
       </div>
-      <div class="meta-pills" id="top-meta"></div>
-    </div>
-    <div class="topbar-actions">
-      <button id="refresh-btn" class="btn ghost" title="刷新数据">刷新</button>
-      <button id="scan-btn" class="btn">立即扫描</button>
-      <button id="apply-btn" class="btn primary">应用已通过 <span id="approved-count">0</span></button>
-    </div>
-  </header>
 
-  <main class="container">
-    <section class="overview-grid" aria-label="知识库盘点">
-      <div class="card inventory-card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">知识库资产盘点</div>
-            <div class="card-subtitle">按资产角色查看健康分布；点击层级筛选下方审核队列</div>
+      <nav class="nav-section" id="sidebar-nav" aria-label="控制台导航">
+        <div class="nav-group" data-group="inventory-overview">
+          <button class="nav-parent" type="button" data-group-toggle="inventory-overview">
+            <span class="nav-parent-left"><span class="nav-icon">▦</span><span>知识库盘点</span></span>
+            <span class="caret">▼</span>
+          </button>
+          <div class="submenu">
+            <button class="submenu-item active" type="button" data-nav="overview-all">
+              <span>全局盘点与漏斗</span>
+              <span class="nav-count" id="nav-health">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="layer-moc">
+              <span>MOC 总索引</span>
+              <span class="nav-count" id="nav-moc">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="layer-playbooks">
+              <span>Playbooks 规范</span>
+              <span class="nav-count" id="nav-playbooks">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="layer-domains">
+              <span>Domains 领域</span>
+              <span class="nav-count" id="nav-domains">—</span>
+            </button>
           </div>
-          <span class="pill health-pill" id="health-score">健康度 —</span>
         </div>
-        <div class="kpi-strip" id="inventory-kpis"></div>
-        <div id="inventory-bar"></div>
-        <div class="layer-list" id="layer-list"></div>
-      </div>
 
-      <div class="card funnel-card">
-        <div class="card-header">
-          <div>
-            <div class="card-title">防腐烂治理流水线</div>
-            <div class="card-subtitle">发现缺口 → 生成候选 → 分级处置 → 写入 Git</div>
+        <div class="nav-group" data-group="governance">
+          <button class="nav-parent" type="button" data-group-toggle="governance">
+            <span class="nav-parent-left"><span class="nav-icon">◈</span><span>治理工作台</span></span>
+            <span class="caret">▼</span>
+          </button>
+          <div class="submenu">
+            <button class="submenu-item" type="button" data-nav="review-all">
+              <span>全部待审提案</span>
+              <span class="nav-count" id="nav-pending">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="review-conflict">
+              <span>规则冲突</span>
+              <span class="nav-count" id="nav-conflict">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="review-expired">
+              <span>信息过期</span>
+              <span class="nav-count" id="nav-expired">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="review-staging">
+              <span>暂存晋升</span>
+              <span class="nav-count" id="nav-staging">—</span>
+            </button>
           </div>
-          <span class="pill warning-pill" id="pending-badge">待人工审核 —</span>
         </div>
-        <div class="funnel-steps" id="funnel-steps"></div>
-        <div class="funnel-branch" id="funnel-branch"></div>
-        <div class="outcome-grid" id="funnel-outcome"></div>
-        <div class="schedule-bar" id="schedule-bar"></div>
-      </div>
-    </section>
 
-    <section class="workspace" aria-label="治理工作台">
-      <div class="tabs-bar">
-        <div class="view-tabs" role="tablist" aria-label="工作台视图">
-          <button class="view-tab active" data-view="review" role="tab" aria-selected="true">审核工作台</button>
-          <button class="view-tab" data-view="gaps" role="tab" aria-selected="false">缺口与交互</button>
-          <button class="view-tab" data-view="atlas" role="tab" aria-selected="false">知识库全景</button>
-          <button class="view-tab" data-view="evolution" role="tab" aria-selected="false">演进与评测</button>
+        <div class="nav-group" data-group="assets">
+          <button class="nav-parent" type="button" data-group-toggle="assets">
+            <span class="nav-parent-left"><span class="nav-icon">▤</span><span>知识资产树</span></span>
+            <span class="caret">▼</span>
+          </button>
+          <div class="submenu">
+            <button class="submenu-item" type="button" data-nav="tree-browse">
+              <span>目录与正文预览</span>
+              <span class="nav-count" id="nav-pages">—</span>
+            </button>
+          </div>
         </div>
-        <div class="filter-hint" id="filter-hint">当前筛选：待处理提案</div>
-      </div>
 
-      <div class="workspace-view" id="view-review" role="tabpanel">
-        <div class="workbench">
-          <div class="card queue-card">
+        <div class="nav-group" data-group="gaps">
+          <button class="nav-parent" type="button" data-group-toggle="gaps">
+            <span class="nav-parent-left"><span class="nav-icon">◇</span><span>缺口与交互</span></span>
+            <span class="caret">▼</span>
+          </button>
+          <div class="submenu">
+            <button class="submenu-item" type="button" data-nav="gaps-report">
+              <span>知识缺口报告</span>
+              <span class="nav-count" id="nav-gaps">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="interactions">
+              <span>工程师交互</span>
+              <span class="nav-count" id="nav-interactions">—</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="nav-group" data-group="evals">
+          <button class="nav-parent" type="button" data-group-toggle="evals">
+            <span class="nav-parent-left"><span class="nav-icon">◷</span><span>演进与评测</span></span>
+            <span class="caret">▼</span>
+          </button>
+          <div class="submenu">
+            <button class="submenu-item" type="button" data-nav="history-git">
+              <span>Git 提交与回滚</span>
+              <span class="nav-count" id="nav-git-head">—</span>
+            </button>
+            <button class="submenu-item" type="button" data-nav="history-schedule">
+              <span>扫描与体检策略</span>
+              <span class="nav-count" id="nav-mode">—</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="meta-pills sidebar-meta" id="top-meta"></div>
+        <div class="sidebar-note">数据来自 <code>.work/</code> 沙箱 · 仅本机访问</div>
+        <div class="sidebar-note">冻结真值：14 个缺口 / 24 条检索题</div>
+        <div class="sidebar-note">扫描计划默认手动模式 · 配置在 <code>state/schedule.json</code></div>
+        <div class="sidebar-note" id="footer-time">—</div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="right-header">
+        <div class="header-left">
+          <button class="mobile-menu-btn btn ghost" id="mobile-menu-btn" type="button" aria-label="打开导航">☰ 菜单</button>
+          <div class="breadcrumb" id="breadcrumb"></div>
+        </div>
+        <div class="actions">
+          <button id="refresh-btn" class="btn ghost" type="button" title="刷新数据">刷新</button>
+          <button id="scan-btn" class="btn" type="button">立即扫描</button>
+          <button id="apply-btn" class="btn primary" type="button">应用已通过 <span id="approved-count">0</span></button>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <section class="overview-grid" id="overviewSection" aria-label="知识库盘点">
+          <div class="card inventory-card">
             <div class="card-header">
               <div>
-                <div class="card-title">修订提案队列</div>
-                <div class="card-subtitle" id="queue-count">0 条</div>
+                <div class="card-title">知识库资产盘点</div>
+                <div class="card-subtitle">按目录层级统计健康分布，点击层级可联动筛选提案</div>
               </div>
-              <div class="queue-filters" id="queue-filters"></div>
+              <span class="pill health-pill" id="health-score">健康度 —</span>
             </div>
-            <div class="queue-list" id="queue-list"></div>
+            <div class="kpi-strip" id="inventory-kpis"></div>
+            <div id="inventory-bar"></div>
+            <div class="layer-list" id="layer-list"></div>
           </div>
-          <div class="card detail-card" id="review-detail"></div>
-        </div>
-      </div>
 
-      <div class="workspace-view hidden" id="view-atlas" role="tabpanel">
-        <div class="workbench">
-          <div class="card tree-card">
+          <div class="card funnel-card">
             <div class="card-header">
               <div>
-                <div class="card-title">知识库全景地图</div>
-                <div class="card-subtitle" id="tree-count">按资产角色分组</div>
+                <div class="card-title">防腐烂治理流水线</div>
+                <div class="card-subtitle">发现缺口 → 生成候选 → 分级处置 → 写入 Git</div>
               </div>
+              <span class="pill warning-pill" id="pending-badge">待人工审核 —</span>
             </div>
-            <div class="atlas-search">
-              <input id="atlas-search" type="search" placeholder="搜索页面、别名或标签" autocomplete="off" />
-            </div>
-            <div id="atlas-tree"></div>
+            <div class="funnel-steps" id="funnel-steps"></div>
+            <div class="funnel-branch" id="funnel-branch"></div>
+            <div class="outcome-grid" id="funnel-outcome"></div>
+            <div class="schedule-bar" id="schedule-bar"></div>
           </div>
-          <div class="card doc-card" id="atlas-document"></div>
-        </div>
-      </div>
+        </section>
 
-      <div class="workspace-view hidden" id="view-gaps" role="tabpanel">
-        <div class="gap-layout">
-          <div class="card gap-list-card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">知识缺口报告</div>
-                <div class="card-subtitle">缺什么 · 为何缺 · 建议从何补全</div>
-              </div>
-            </div>
-            <div class="gap-stats" id="gap-stats"></div>
-            <div class="gap-filters" id="gap-filters"></div>
-            <div class="gap-list" id="gap-list"></div>
+        <section class="workspace" aria-label="治理工作台">
+          <div class="view-toolbar">
+            <div class="filter-hint" id="filter-hint">当前筛选：待处理提案</div>
           </div>
-          <div class="card gap-detail-card" id="gap-detail"></div>
-        </div>
 
-        <div class="card interaction-card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">工程师交互沙箱</div>
-              <div class="card-subtitle">提问、追问和备注都会写入 interactions.jsonl；低置信度提问自动进入缺口报告</div>
-            </div>
-            <span class="pill sandbox">state/interactions.jsonl</span>
-          </div>
-          <div class="interaction-grid">
-            <div class="interaction-block">
-              <div class="section-title">提问 / 追问</div>
-              <p class="interaction-note">查询会真实落库；追问会继承上一条提问作为上下文。覆盖不足时不会悄悄过去，而是生成一条实时缺口。</p>
-              <form class="interaction-form" id="interaction-query-form">
-                <input id="interaction-input" type="search" placeholder="例如：低温环境下 SOC 跳变怎么排查？" autocomplete="off" />
-                <select id="interaction-mode" aria-label="交互类型">
-                  <option value="query">提问</option>
-                  <option value="followup">追问上一条</option>
-                </select>
-                <button class="btn primary" type="submit">记录交互</button>
-              </form>
-            </div>
-            <div class="interaction-block">
-              <div class="section-title">备注捕获</div>
-              <p class="interaction-note">备注不会直接写进知识库；它先成为暂存候选，仍要走门禁、审核和 Git 提交。关联已有页面时追加为“工程师备注”章节。</p>
-              <form class="note-form" id="note-form">
-                <div class="note-row">
-                  <input id="note-title" type="text" placeholder="可选标题，例如：低温充电预热策略" autocomplete="off" />
-                  <select id="note-page" aria-label="关联页面">
-                    <option value="">新建页面草稿</option>
-                  </select>
+          <div class="workspace-view" id="view-review" role="tabpanel">
+            <div class="workbench">
+              <div class="card queue-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">修订提案队列</div>
+                    <div class="card-subtitle" id="queue-count">0 条</div>
+                  </div>
+                  <div class="queue-filters" id="queue-filters"></div>
                 </div>
-                <textarea id="note-text" rows="3" placeholder="写下现场结论、适用条件或避坑提醒…" required></textarea>
-                <button class="btn" type="submit">生成候选草稿</button>
-              </form>
+                <div class="queue-list" id="queue-list"></div>
+              </div>
+              <div class="card detail-card" id="review-detail"></div>
             </div>
           </div>
-          <div class="interaction-log-head">
-            <span class="section-title">最近交互</span>
-            <span class="muted" id="interaction-count">0 条</span>
-          </div>
-          <div class="interaction-log" id="interaction-log"></div>
-        </div>
-      </div>
 
-      <div class="workspace-view hidden" id="view-evolution" role="tabpanel">
-        <div class="evolution-grid">
-          <div class="card timeline-card">
-            <div class="card-header">
-              <div>
-                <div class="card-title">Git 变更轨迹</div>
-                <div class="card-subtitle">每次修订都可追溯并回滚</div>
+          <div class="workspace-view hidden" id="view-atlas" role="tabpanel">
+            <div class="workbench">
+              <div class="card tree-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">知识库全景地图</div>
+                    <div class="card-subtitle" id="tree-count">按资产角色分组</div>
+                  </div>
+                </div>
+                <div class="atlas-search">
+                  <input id="atlas-search" type="search" placeholder="搜索页面、别名或标签" autocomplete="off" />
+                </div>
+                <div id="atlas-tree"></div>
+              </div>
+              <div class="card doc-card" id="atlas-document"></div>
+            </div>
+          </div>
+
+          <div class="workspace-view hidden" id="view-gaps" role="tabpanel">
+            <div class="gap-layout">
+              <div class="card gap-list-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">知识缺口报告</div>
+                    <div class="card-subtitle">缺什么 · 为何缺 · 建议从何补全</div>
+                  </div>
+                </div>
+                <div class="gap-stats" id="gap-stats"></div>
+                <div class="gap-filters" id="gap-filters"></div>
+                <div class="gap-list" id="gap-list"></div>
+              </div>
+              <div class="card gap-detail-card" id="gap-detail"></div>
+            </div>
+
+            <div class="card interaction-card" id="interaction-card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">工程师交互沙箱</div>
+                  <div class="card-subtitle">提问、追问和备注都会写入 interactions.jsonl；低置信度提问自动进入缺口报告</div>
+                </div>
+                <span class="pill sandbox">state/interactions.jsonl</span>
+              </div>
+              <div class="interaction-grid">
+                <div class="interaction-block">
+                  <div class="section-title">提问 / 追问</div>
+                  <p class="interaction-note">查询会真实落库；追问会继承上一条提问作为上下文。覆盖不足时不会悄悄过去，而是生成一条实时缺口。</p>
+                  <form class="interaction-form" id="interaction-query-form">
+                    <input id="interaction-input" type="search" placeholder="例如：低温环境下 SOC 跳变怎么排查？" autocomplete="off" />
+                    <select id="interaction-mode" aria-label="交互类型">
+                      <option value="query">提问</option>
+                      <option value="followup">追问上一条</option>
+                    </select>
+                    <button class="btn primary" type="submit">记录交互</button>
+                  </form>
+                </div>
+                <div class="interaction-block">
+                  <div class="section-title">备注捕获</div>
+                  <p class="interaction-note">备注不会直接写进知识库；它先成为暂存候选，仍要走门禁、审核和 Git 提交。关联已有页面时追加为“工程师备注”章节。</p>
+                  <form class="note-form" id="note-form">
+                    <div class="note-row">
+                      <input id="note-title" type="text" placeholder="可选标题，例如：低温充电预热策略" autocomplete="off" />
+                      <select id="note-page" aria-label="关联页面">
+                        <option value="">新建页面草稿</option>
+                      </select>
+                    </div>
+                    <textarea id="note-text" rows="3" placeholder="写下现场结论、适用条件或避坑提醒…" required></textarea>
+                    <button class="btn" type="submit">生成候选草稿</button>
+                  </form>
+                </div>
+              </div>
+              <div class="interaction-log-head">
+                <span class="section-title">最近交互</span>
+                <span class="muted" id="interaction-count">0 条</span>
+              </div>
+              <div class="interaction-log" id="interaction-log"></div>
+            </div>
+          </div>
+
+          <div class="workspace-view hidden" id="view-evolution" role="tabpanel">
+            <div class="evolution-grid">
+              <div class="card timeline-card" id="timeline-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">Git 变更轨迹</div>
+                    <div class="card-subtitle">每次修订都可追溯并回滚</div>
+                  </div>
+                </div>
+                <div id="history-list"></div>
+              </div>
+              <div class="evolution-side">
+                <div class="card" id="evolution-metrics"></div>
+                <div class="card" id="schedule-detail"></div>
+                <div class="card" id="query-card"></div>
               </div>
             </div>
-            <div id="history-list"></div>
           </div>
-          <div class="evolution-side">
-            <div class="card" id="evolution-metrics"></div>
-            <div class="card" id="schedule-detail"></div>
-            <div class="card" id="query-card"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <span>数据来自 <code>.work/</code> 沙箱；仅本机访问。v0.4 交互捕获与实时缺口；扫描计划默认手动模式。</span>
-    <span id="footer-time"></span>
-  </footer>
+        </section>
+      </main>
+    </div>
+  </div>
 
   <dialog id="modify-dialog">
     <form method="dialog" class="dialog-body">

@@ -99,12 +99,33 @@ const LAYER_DEFS = [
 ];
 
 const VIEWS = new Set(['review', 'atlas', 'evolution', 'gaps']);
+const NAV_DEFS = {
+  'overview-all': { view: 'review', overview: true, group: '知识库盘点', label: '全局盘点与漏斗', queueFilter: 'pending' },
+  'layer-moc': { view: 'review', overview: true, group: '知识库盘点', label: 'MOC 总索引', layer: 'moc', queueFilter: 'all' },
+  'layer-playbooks': { view: 'review', overview: true, group: '知识库盘点', label: 'Playbooks 规范', layer: 'playbooks', queueFilter: 'all' },
+  'layer-domains': { view: 'review', overview: true, group: '知识库盘点', label: 'Domains 领域', layer: 'domains', queueFilter: 'all' },
+  'review-all': { view: 'review', overview: true, group: '治理工作台', label: '全部待审提案', queueFilter: 'pending' },
+  'review-conflict': { view: 'review', overview: true, group: '治理工作台', label: '规则冲突', opFilter: ['ADD_CONFLICT'], queueFilter: 'all' },
+  'review-expired': { view: 'review', overview: true, group: '治理工作台', label: '信息过期', opFilter: ['MARK_STALE', 'UPDATE_SOURCE'], queueFilter: 'all' },
+  'review-staging': { view: 'review', overview: true, group: '治理工作台', label: '暂存晋升', opFilter: ['CREATE_PAGE'], queueFilter: 'all' },
+  'tree-browse': { view: 'atlas', overview: false, group: '知识资产树', label: '目录与正文预览' },
+  'gaps-report': { view: 'gaps', overview: false, group: '缺口与交互', label: '知识缺口报告' },
+  interactions: { view: 'gaps', overview: false, group: '缺口与交互', label: '工程师交互' },
+  'history-git': { view: 'evolution', overview: false, group: '演进与评测', label: 'Git 提交与回滚' },
+  'history-schedule': { view: 'evolution', overview: false, group: '演进与评测', label: '扫描与体检策略' },
+};
+const LEGACY_VIEW_NAV = { review: 'overview-all', atlas: 'tree-browse', gaps: 'gaps-report', evolution: 'history-git' };
+const initialHash = location.hash.slice(1);
+const initialNav = NAV_DEFS[initialHash] ? initialHash : LEGACY_VIEW_NAV[initialHash] ?? 'overview-all';
+const initialNavDef = NAV_DEFS[initialNav];
 const app = {
   data: null,
   schedule: null,
-  view: VIEWS.has(location.hash.slice(1)) ? location.hash.slice(1) : 'review',
-  layer: null,
-  queueFilter: 'pending',
+  nav: initialNav,
+  view: initialNavDef.view,
+  layer: initialNavDef.layer ?? null,
+  opFilter: initialNavDef.opFilter ?? null,
+  queueFilter: initialNavDef.queueFilter ?? 'pending',
   selectedCandidate: null,
   diff: null,
   selectedPage: 'index',
@@ -391,6 +412,101 @@ function renderTop() {
   ].join('');
   $('#approved-count').textContent = String(approved);
   $('#apply-btn').disabled = approved === 0;
+  $('#footer-time').textContent = `更新 ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  renderNav();
+}
+
+function setNavCount(id, value) {
+  const node = $(`#${id}`);
+  if (node) node.textContent = String(value);
+}
+
+function layerPageCount(layerId) {
+  return pages().filter((page) => pageLayer(page) === layerId).length;
+}
+
+function candidatesByOps(ops) {
+  return candidates().filter((candidate) => ops.includes(candidate.operation));
+}
+
+function renderNav() {
+  if (!app.data) return;
+  const score = healthScore();
+  const pending = candidates().filter((candidate) => candidate.status === 'pending' || candidate.status === 'approved').length;
+  const head = String(app.data.git?.head ?? '—').slice(0, 7);
+  const mode = app.schedule?.schedule?.mode === 'active' ? '已激活' : '手动';
+  setNavCount('nav-health', score === null ? '—' : `${score}分`);
+  setNavCount('nav-moc', layerPageCount('moc'));
+  setNavCount('nav-playbooks', layerPageCount('playbooks'));
+  setNavCount('nav-domains', layerPageCount('domains'));
+  setNavCount('nav-pending', pending);
+  setNavCount('nav-conflict', candidatesByOps(['ADD_CONFLICT']).length);
+  setNavCount('nav-expired', candidatesByOps(['MARK_STALE', 'UPDATE_SOURCE']).length);
+  setNavCount('nav-staging', candidatesByOps(['CREATE_PAGE']).length);
+  setNavCount('nav-pages', pages().length);
+  setNavCount('nav-gaps', gapReports().length);
+  setNavCount('nav-interactions', interactions().length);
+  setNavCount('nav-git-head', head);
+  setNavCount('nav-mode', mode);
+  $$('.submenu-item[data-nav]').forEach((item) => item.classList.toggle('active', item.dataset.nav === app.nav));
+}
+
+function navGroupRoot(navKey) {
+  const def = NAV_DEFS[navKey];
+  if (!def) return 'overview-all';
+  if (def.group === '知识库盘点') return 'overview-all';
+  if (def.group === '治理工作台') return 'review-all';
+  if (def.group === '知识资产树') return 'tree-browse';
+  if (def.group === '缺口与交互') return 'gaps-report';
+  if (def.group === '演进与评测') return 'history-git';
+  return 'overview-all';
+}
+
+function crumbLink(navKey, label) {
+  return `<button class="crumb-link" type="button" data-nav="${esc(navKey)}">${esc(label)}</button>`;
+}
+
+function breadcrumbContext() {
+  if (app.view === 'review') {
+    if (app.nav === 'overview-all') return '';
+    const candidate = candidateById(app.selectedCandidate);
+    return candidate ? pagePath(targetId(candidate)) : '';
+  }
+  if (app.view === 'atlas') {
+    const page = pageById(app.selectedPage);
+    return page ? pagePath(page.id) : '';
+  }
+  if (app.nav === 'gaps-report' && app.selectedGap) {
+    return app.selectedGap;
+  }
+  return '';
+}
+
+function renderBreadcrumb() {
+  const root = $('#breadcrumb');
+  if (!root) return;
+  if (!app.data) {
+    root.innerHTML = '<span class="crumb-current">Wiki RSI</span>';
+    return;
+  }
+  const def = NAV_DEFS[app.nav] ?? NAV_DEFS['overview-all'];
+  const groupRoot = navGroupRoot(app.nav);
+  const groupLabel = def.group;
+  const groupCrumb = groupRoot === app.nav
+    ? `<span class="crumb-current">${esc(groupLabel)}</span>`
+    : crumbLink(groupRoot, groupLabel);
+  const context = breadcrumbContext();
+  const parts = [
+    crumbLink('overview-all', 'Wiki RSI'),
+    '<span class="crumb-sep">›</span>',
+    groupCrumb,
+    '<span class="crumb-sep">›</span>',
+    `<span class="crumb-current">${esc(def.label)}</span>`,
+  ];
+  if (context) {
+    parts.push('<span class="crumb-sep">›</span>', `<span class="crumb-current">${esc(context)}</span>`);
+  }
+  root.innerHTML = parts.join('');
 }
 
 function statusStats(group) {
@@ -572,6 +688,14 @@ function getQueueCandidates() {
   if (app.queueFilter === 'applied') list = all.filter((candidate) => candidate.status === 'applied');
   if (app.queueFilter === 'rejected') list = all.filter((candidate) => candidate.status === 'rejected');
   if (app.layer) list = list.filter((candidate) => candidateLayer(candidate) === app.layer);
+  if (app.opFilter) list = list.filter((candidate) => app.opFilter.includes(candidate.operation));
+  return list;
+}
+
+function queueBaseCandidates() {
+  let list = candidates();
+  if (app.layer) list = list.filter((candidate) => candidateLayer(candidate) === app.layer);
+  if (app.opFilter) list = list.filter((candidate) => app.opFilter.includes(candidate.operation));
   return list;
 }
 
@@ -617,20 +741,22 @@ function queueItem(candidate) {
 function renderQueue() {
   if (!app.data) return;
   const list = getQueueCandidates();
+  const base = queueBaseCandidates();
   const filters = [
     { key: 'pending', label: '待处理' },
     { key: 'applied', label: '自动' },
     { key: 'rejected', label: '驳回' },
     { key: 'all', label: '全部' },
   ];
-  $('#queue-count').textContent = `${list.length} 条${app.layer ? ` · ${layerDef(app.layer).name}` : ''}`;
+  const scope = app.opFilter ? ` · ${NAV_DEFS[app.nav]?.label ?? '分类筛选'}` : '';
+  $('#queue-count').textContent = `${list.length} 条${app.layer ? ` · ${layerDef(app.layer).name}` : ''}${scope}`;
   $('#queue-filters').innerHTML = filters.map((filter) => {
-    const count = candidates().filter((candidate) => {
+    const count = base.filter((candidate) => {
       if (filter.key === 'pending') return candidate.status === 'pending' || candidate.status === 'approved';
       if (filter.key === 'applied') return candidate.status === 'applied';
       if (filter.key === 'rejected') return candidate.status === 'rejected';
       return true;
-    }).filter((candidate) => !app.layer || candidateLayer(candidate) === app.layer).length;
+    }).length;
     return `<button class="queue-filter ${app.queueFilter === filter.key ? 'active' : ''}" data-queue-filter="${filter.key}">${filter.label} ${count}</button>`;
   }).join('');
 
@@ -1237,9 +1363,12 @@ function renderEvolution() {
 function filterHintHtml() {
   if (app.view === 'review') {
     const labels = [];
+    const navLabel = NAV_DEFS[app.nav]?.label;
+    if (navLabel && (app.opFilter || app.layer)) labels.push(navLabel);
     if (app.layer) labels.push(`目录：${layerDef(app.layer).name}`);
+    if (app.opFilter) labels.push(app.opFilter.map((op) => OP_LABELS[op] ?? op).join(' / '));
     labels.push({ pending: '待处理提案', applied: '自动通过记录', rejected: '已驳回记录', all: '全部提案' }[app.queueFilter] ?? '全部提案');
-    const clear = app.layer ? '<button class="filter-clear" data-act="clear-filters">清除目录筛选</button>' : '';
+    const clear = app.layer || app.opFilter ? '<button class="filter-clear" data-act="clear-filters">清除分类筛选</button>' : '';
     return `<span>当前筛选：${esc(labels.join(' / '))}</span>${clear}`;
   }
   if (app.view === 'atlas') return '<span>按资产角色浏览 · 点击页面查看体检档案</span>';
@@ -1251,21 +1380,64 @@ function filterHintHtml() {
 }
 
 function applyView() {
-  $$('.view-tab').forEach((tab) => {
-    const active = tab.dataset.view === app.view;
-    tab.classList.toggle('active', active);
-    tab.setAttribute('aria-selected', String(active));
-  });
+  const showOverview = NAV_DEFS[app.nav]?.overview !== false;
+  $('#overviewSection')?.classList.toggle('hidden', !showOverview);
   $$('.workspace-view').forEach((view) => view.classList.add('hidden'));
   $(`#view-${app.view}`)?.classList.remove('hidden');
+  $$('.submenu-item[data-nav]').forEach((item) => {
+    const active = item.dataset.nav === app.nav;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-current', active ? 'page' : 'false');
+  });
   $('#filter-hint').innerHTML = filterHintHtml();
+  renderBreadcrumb();
 }
 
-function switchView(view) {
+function switchView(view, navKey = null) {
   if (!VIEWS.has(view)) return;
   app.view = view;
-  history.replaceState(null, '', `#${view}`);
+  let filterReset = false;
+  if (navKey && NAV_DEFS[navKey]) {
+    app.nav = navKey;
+  } else if (view === 'review' && !['overview-all', 'layer-moc', 'layer-playbooks', 'layer-domains', 'review-all', 'review-conflict', 'review-expired', 'review-staging'].includes(app.nav)) {
+    app.nav = app.layer ? `layer-${app.layer}` : 'review-all';
+    filterReset = true;
+  } else if (view === 'atlas' && app.nav !== 'tree-browse') {
+    app.nav = 'tree-browse';
+  } else if (view === 'gaps' && !['gaps-report', 'interactions'].includes(app.nav)) {
+    app.nav = 'gaps-report';
+    filterReset = true;
+  } else if (view === 'evolution' && !['history-git', 'history-schedule'].includes(app.nav)) {
+    app.nav = 'history-git';
+  }
+  if (filterReset || navKey === 'gaps-report') {
+    app.opFilter = null;
+  }
+  history.replaceState(null, '', `#${app.nav}`);
   applyView();
+}
+
+function navigateTo(navKey) {
+  const def = NAV_DEFS[navKey];
+  if (!def) return;
+  app.nav = navKey;
+  app.view = def.view;
+  app.layer = def.layer ?? null;
+  app.opFilter = def.opFilter ?? null;
+  if (def.queueFilter) app.queueFilter = def.queueFilter;
+  history.replaceState(null, '', `#${navKey}`);
+  renderQueue();
+  renderFunnel();
+  renderAtlas();
+  renderGapReport();
+  renderNav();
+  applyView();
+  $('#sidebar')?.classList.remove('open');
+  if (navKey === 'interactions') {
+    requestAnimationFrame(() => $('#interaction-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function renderAll() {
@@ -1513,32 +1685,39 @@ async function captureNoteFromUi() {
 
 function toggleLayer(layerId) {
   if (layerId === 'archive') {
-    switchView('evolution');
+    navigateTo('history-git');
     return;
   }
-  if (app.layer === layerId) {
-    app.layer = null;
-    app.queueFilter = 'pending';
-  } else {
-    app.layer = layerId;
-    app.queueFilter = 'all';
+  const navKey = app.layer === layerId ? 'overview-all' : `layer-${layerId}`;
+  if (!NAV_DEFS[navKey]) {
+    navigateTo('overview-all');
+    return;
   }
-  switchView('review');
-  renderInventory();
-  renderQueue();
-  renderFunnel();
-  applyView();
+  navigateTo(navKey);
 }
 
 function filterProposals(filter) {
   app.queueFilter = filter;
-  switchView('review');
+  app.opFilter = null;
+  app.nav = app.layer ? `layer-${app.layer}` : 'review-all';
+  history.replaceState(null, '', `#${app.nav}`);
   renderQueue();
   renderFunnel();
   applyView();
 }
 
 document.addEventListener('click', async (event) => {
+  const navNode = event.target.closest('[data-nav]');
+  if (navNode) {
+    navigateTo(navNode.dataset.nav);
+    return;
+  }
+  const groupToggle = event.target.closest('[data-group-toggle]');
+  if (groupToggle) {
+    const group = groupToggle.closest('.nav-group');
+    group?.classList.toggle('collapsed');
+    return;
+  }
   const viewTab = event.target.closest('.view-tab');
   if (viewTab) {
     switchView(viewTab.dataset.view);
@@ -1572,7 +1751,7 @@ document.addEventListener('click', async (event) => {
   const gapNode = event.target.closest('[data-gap]');
   if (gapNode) {
     app.selectedGap = gapNode.dataset.gap;
-    if (app.view !== 'gaps') switchView('gaps');
+    if (app.view !== 'gaps') switchView('gaps', 'gaps-report');
     renderGapReport();
     return;
   }
@@ -1611,10 +1790,13 @@ document.addEventListener('click', async (event) => {
   const act = action.dataset.act;
   try {
     if (act === 'refresh') await refresh();
-    if (act === 'open-evolution') switchView('evolution');
+    if (act === 'open-evolution') navigateTo('history-git');
     if (act === 'clear-filters') {
       app.layer = null;
+      app.opFilter = null;
       app.queueFilter = 'pending';
+      app.nav = 'overview-all';
+      history.replaceState(null, '', '#overview-all');
       renderInventory();
       renderQueue();
       renderFunnel();
@@ -1667,13 +1849,12 @@ $('#apply-btn')?.addEventListener('click', () => writeApproved());
 $('#scan-btn')?.addEventListener('click', () => runScan());
 $('#modify-cancel')?.addEventListener('click', () => $('#modify-dialog').close());
 $('#modify-save')?.addEventListener('click', () => saveModified());
+$('#mobile-menu-btn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('open'));
 
 window.addEventListener('hashchange', () => {
-  const view = location.hash.slice(1);
-  if (VIEWS.has(view)) {
-    app.view = view;
-    applyView();
-  }
+  const key = location.hash.slice(1);
+  if (NAV_DEFS[key]) navigateTo(key);
+  else if (VIEWS.has(key)) switchView(key);
 });
 
 refresh();

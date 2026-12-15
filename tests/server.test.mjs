@@ -66,6 +66,9 @@ test('HTTP 控制台：静态页、健康检查、状态与问答 API', async ()
     assert.match(index, /Wiki RSI/);
     assert.match(index, /治理控制台/);
     assert.match(index, /知识库盘点/);
+    assert.match(index, /缺口与交互/);
+    assert.match(index, /data-nav="gaps-report"/);
+    assert.match(index, /id="breadcrumb"/);
 
     const pendingDiff = await fetch(`${BASE}/api/candidate-diff?id=cand-05`).then((r) => r.json());
     assert.equal(pendingDiff.candidate_id, 'cand-05');
