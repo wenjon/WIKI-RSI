@@ -1,291 +1,234 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1200" viewBox="0 0 1800 1200" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1080" viewBox="0 0 1800 1080" role="img" aria-labelledby="title desc">
   <title id="title">LLM Wiki 技术架构</title>
-  <desc id="desc">从接入层、服务调度、LLM Wiki 编译内核到持久化存储的技术架构设计。</desc>
+  <desc id="desc">四层架构：接入层、服务与调度、LLM Wiki Kernel（写入路径与读取路径）、持久化与索引；蓝色为写入链路，琥珀色为查询链路，绿色为 LINT 巡检与 Git 审计闭环，底部为横切能力。</desc>
   <defs>
+    <marker id="arrow-write" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#C17B24"/>
+    </marker>
+    <marker id="arrow-lint" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+    </marker>
     <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#26454B"/>
-    </marker>
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#23766F"/>
-    </marker>
-    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#C17B24"/>
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#182526"/>
     </marker>
     <style>
-      .bg { fill: #F3F2ED; }
-      .panel { fill: #FCFCF9; stroke: #D9DDD7; stroke-width: 1.5; }
-      .panel-head { fill: #182526; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 22px; font-weight: 700; }
-      .panel-sub { fill: #6B7474; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 14px; }
-      .box { fill: #F6F6F1; stroke: #D9DDD7; stroke-width: 1.25; }
-      .box-title { fill: #182526; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 17px; font-weight: 700; }
-      .box-body { fill: #596360; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 13px; }
-      .small { fill: #6B7474; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 12px; }
-      .step-title { fill: #182526; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 16px; font-weight: 700; }
-      .step-body { fill: #596360; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 12px; }
-      .section-label { fill: #26454B; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 13px; font-weight: 700; letter-spacing: 1.2px; }
-      .white { fill: #FFFFFF; }
-      .title { fill: #182526; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 34px; font-weight: 800; }
-      .subtitle { fill: #596360; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 17px; }
-      .flow-label { fill: #23766F; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 12px; font-weight: 700; }
-      .flow-label-query { fill: #A86518; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 12px; font-weight: 700; }
-      .pill-text { fill: #FFFFFF; font-family: "Microsoft YaHei", "Noto Sans SC", sans-serif; font-size: 12px; font-weight: 700; }
+      .bg { fill:#F3F2ED; }
+      .panel-head { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:21px;font-weight:700; }
+      .panel-sub { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:13px; }
+      .box-title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:15px;font-weight:700; }
+      .box-title-blue { fill:#1D4ED8;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:15px;font-weight:700; }
+      .box-title-amber { fill:#92400E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:15px;font-weight:700; }
+      .box-title-green { fill:#047857;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:15px;font-weight:700; }
+      .box-body { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12.5px; }
+      .small { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+      .step-title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:13.5px;font-weight:700; }
+      .step-body { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px; }
+      .step-num { fill:#FFFFFF;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:10.5px;font-weight:700; }
+      .note-blue { fill:#1E3A8A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+      .note-green { fill:#065F46;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+      .note-green-strong { fill:#047857;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px;font-weight:700; }
+      .title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:34px;font-weight:800; }
+      .subtitle { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:17px; }
+      .lane { fill:#2563EB;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .lane-read { fill:#C17B24;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .lane-lint { fill:#059669;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .pill-text { fill:#FFFFFF;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .legend-text { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px; }
+      .foot-title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:17px;font-weight:700; }
+      .foot-sub { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12.5px; }
+      .foot-item { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:13.5px;font-weight:700; }
+      .foot-body { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
     </style>
   </defs>
 
-  <rect class="bg" x="0" y="0" width="1800" height="1200"/>
-
-  <!-- Header -->
-  <text class="title" x="56" y="60">LLM Wiki 技术架构</text>
-  <text class="subtitle" x="56" y="94">写入时编译知识，查询时读取结构，持续校验并演进</text>
-
-  <rect x="1268" y="42" width="118" height="28" rx="14" fill="#23766F"/>
-  <text class="pill-text" x="1327" y="61" text-anchor="middle">INGEST</text>
-  <rect x="1396" y="42" width="104" height="28" rx="14" fill="#B97724"/>
-  <text class="pill-text" x="1448" y="61" text-anchor="middle">QUERY</text>
-  <rect x="1510" y="42" width="88" height="28" rx="14" fill="#C25A4D"/>
-  <text class="pill-text" x="1554" y="61" text-anchor="middle">LINT</text>
-  <text class="small" x="1612" y="61">v1.0</text>
-
-  <!-- Client layer -->
-  <rect class="panel" x="42" y="138" width="278" height="800" rx="12"/>
-  <text class="panel-head" x="64" y="176">01 接入层</text>
-  <text class="panel-sub" x="64" y="199">人、Agent 与外部系统</text>
-
-  <rect class="box" x="64" y="222" width="234" height="76" rx="8"/>
-  <circle cx="86" cy="246" r="5" fill="#23766F"/>
-  <text class="box-title" x="100" y="251">Web / Desktop</text>
-  <text class="box-body" x="86" y="274">浏览、搜索、问答与页面编辑</text>
-
-  <rect class="box" x="64" y="314" width="234" height="76" rx="8"/>
-  <circle cx="86" cy="338" r="5" fill="#23766F"/>
-  <text class="box-title" x="100" y="343">CLI / Local Agent</text>
-  <text class="box-body" x="86" y="366">ingest、query、lint、批处理</text>
-
-  <rect class="box" x="64" y="406" width="234" height="76" rx="8"/>
-  <circle cx="86" cy="430" r="5" fill="#23766F"/>
-  <text class="box-title" x="100" y="435">MCP Server</text>
-  <text class="box-body" x="86" y="458">search、read、create、edit、append</text>
-
-  <rect class="box" x="64" y="498" width="234" height="76" rx="8"/>
-  <circle cx="86" cy="522" r="5" fill="#23766F"/>
-  <text class="box-title" x="100" y="527">Web Clipper / API</text>
-  <text class="box-body" x="86" y="550">网页、PDF、音视频与第三方同步</text>
-
-  <rect x="64" y="602" width="234" height="128" rx="8" fill="#F1F7F4" stroke="#CFE0D7"/>
-  <text class="section-label" x="82" y="630">交互请求</text>
-  <text class="box-body" x="82" y="660">身份、租户、会话上下文</text>
-  <text class="box-body" x="82" y="685">请求类型：read / search / ask</text>
-  <text class="box-body" x="82" y="710">可选：页面编辑与人工审核</text>
-
-  <rect x="64" y="746" width="234" height="150" rx="8" fill="#FFF7EA" stroke="#E8CFA7"/>
-  <text class="section-label" x="82" y="774" fill="#A86518">后台任务</text>
-  <text class="box-body" x="82" y="804">source changed / scheduled lint</text>
-  <text class="box-body" x="82" y="829">批量摄入与知识库迁移</text>
-  <text class="box-body" x="82" y="854">Webhook、队列重试</text>
-  <text class="box-body" x="82" y="879">长任务进度与取消</text>
-
-  <!-- Orchestration layer -->
-  <rect class="panel" x="356" y="138" width="304" height="800" rx="12"/>
-  <text class="panel-head" x="378" y="176">02 服务与调度</text>
-  <text class="panel-sub" x="378" y="199">统一入口、任务编排与模型网关</text>
-
-  <rect class="box" x="378" y="222" width="260" height="66" rx="8"/>
-  <text class="box-title" x="394" y="250">API / MCP Router</text>
-  <text class="box-body" x="394" y="272">协议适配、限流、幂等键</text>
-
-  <rect class="box" x="378" y="306" width="260" height="66" rx="8"/>
-  <text class="box-title" x="394" y="334">Auth &amp; Tenant</text>
-  <text class="box-body" x="394" y="356">身份、权限、知识库隔离</text>
-
-  <rect x="378" y="390" width="260" height="66" rx="8" fill="#F1F7F4" stroke="#CFE0D7"/>
-  <text class="step-title" x="394" y="418">Ingest Job Queue</text>
-  <text class="step-body" x="394" y="440">指纹、优先级、重试、死信</text>
-
-  <rect x="378" y="474" width="260" height="66" rx="8" fill="#FFF7EA" stroke="#E8CFA7"/>
-  <text class="step-title" x="394" y="502">Query Orchestrator</text>
-  <text class="step-body" x="394" y="524">意图路由、预算、上下文装配</text>
-
-  <rect class="box" x="378" y="558" width="260" height="66" rx="8"/>
-  <text class="box-title" x="394" y="586">Model Gateway</text>
-  <text class="box-body" x="394" y="608">模型路由、结构化输出、用量</text>
-
-  <rect x="378" y="642" width="260" height="66" rx="8" fill="#FBF0EE" stroke="#E9C3BD"/>
-  <text class="step-title" x="394" y="670">Lint Scheduler</text>
-  <text class="step-body" x="394" y="692">结构检查与语义巡检</text>
-
-  <rect x="378" y="726" width="260" height="144" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="section-label" x="394" y="754">任务状态机</text>
-  <text class="box-body" x="394" y="784">queued → running → validating</text>
-  <text class="box-body" x="394" y="809">→ committing → indexed</text>
-  <text class="box-body" x="394" y="834">失败：retry / dead-letter / rollback</text>
-  <text class="box-body" x="394" y="859">任务结果写入审计流</text>
-
-  <!-- Kernel -->
-  <rect class="panel" x="698" y="138" width="532" height="800" rx="12"/>
-  <text class="panel-head" x="722" y="176">03 LLM Wiki Kernel</text>
-  <text class="panel-sub" x="722" y="199">LLM 提出 PageOps，Kernel 负责验证与提交</text>
-
-  <rect x="722" y="222" width="484" height="374" rx="10" fill="#F1F7F4" stroke="#CFE0D7"/>
-  <text class="section-label" x="742" y="250" fill="#23766F">WRITE PATH / 写入时编译</text>
-
-  <rect class="white" x="742" y="264" width="444" height="50" rx="7" stroke="#CFE0D7"/>
-  <circle cx="762" cy="289" r="11" fill="#23766F"/>
-  <text x="762" y="293" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">1</text>
-  <text class="step-title" x="784" y="285">Source Resolver</text>
-  <text class="step-body" x="784" y="303">SHA-256 去重；读取 state.json；定位受影响页面</text>
-
-  <rect class="white" x="742" y="326" width="444" height="50" rx="7" stroke="#CFE0D7"/>
-  <circle cx="762" cy="351" r="11" fill="#23766F"/>
-  <text x="762" y="355" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">2</text>
-  <text class="step-title" x="784" y="347">Context Builder</text>
-  <text class="step-body" x="784" y="365">装载 index、overview、邻接页、反向链接与未解决冲突</text>
-
-  <rect class="white" x="742" y="388" width="444" height="50" rx="7" stroke="#CFE0D7"/>
-  <circle cx="762" cy="413" r="11" fill="#23766F"/>
-  <text x="762" y="417" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">3</text>
-  <text class="step-title" x="784" y="409">LLM Extractor / Planner</text>
-  <text class="step-body" x="784" y="427">抽取实体、概念、主张、关系；生成 CREATE / UPDATE / LINK / FLAG</text>
-
-  <rect class="white" x="742" y="450" width="444" height="50" rx="7" stroke="#CFE0D7"/>
-  <circle cx="762" cy="475" r="11" fill="#23766F"/>
-  <text x="762" y="479" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">4</text>
-  <text class="step-title" x="784" y="471">Validation Kernel</text>
-  <text class="step-body" x="784" y="489">Schema、slug、wikilink、引用 locator、重复页与越权检查</text>
-
-  <rect class="white" x="742" y="512" width="444" height="50" rx="7" stroke="#CFE0D7"/>
-  <circle cx="762" cy="537" r="11" fill="#23766F"/>
-  <text x="762" y="541" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">5</text>
-  <text class="step-title" x="784" y="533">Transaction Writer + Projector</text>
-  <text class="step-body" x="784" y="551">原子提交 Markdown、数据库、索引、图谱、log 与 Git 版本</text>
-
-  <text class="small" x="742" y="582">失败时整组 PageOps 回滚，避免知识库处于半更新状态。</text>
-
-  <rect x="722" y="614" width="484" height="300" rx="10" fill="#FFF7EA" stroke="#E8CFA7"/>
-  <text class="section-label" x="742" y="642" fill="#A86518">READ PATH / 查询时读取</text>
-
-  <rect class="white" x="742" y="656" width="444" height="46" rx="7" stroke="#E8CFA7"/>
-  <circle cx="762" cy="679" r="11" fill="#B97724"/>
-  <text x="762" y="683" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">1</text>
-  <text class="step-title" x="784" y="676">Index Router</text>
-  <text class="step-body" x="784" y="693">先读 index.md，按目录、标签和摘要定位候选页面</text>
-
-  <rect class="white" x="742" y="714" width="444" height="46" rx="7" stroke="#E8CFA7"/>
-  <circle cx="762" cy="737" r="11" fill="#B97724"/>
-  <text x="762" y="741" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">2</text>
-  <text class="step-title" x="784" y="734">Hybrid Retriever</text>
-  <text class="step-body" x="784" y="751">BM25 + Vector + rerank；沿 wikilink 扩展 1–2 跳</text>
-
-  <rect class="white" x="742" y="772" width="444" height="46" rx="7" stroke="#E8CFA7"/>
-  <circle cx="762" cy="795" r="11" fill="#B97724"/>
-  <text x="762" y="799" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">3</text>
-  <text class="step-title" x="784" y="792">Page Reader</text>
-  <text class="step-body" x="784" y="809">读取完整页面、反向链接、来源定位和冲突状态</text>
-
-  <rect class="white" x="742" y="830" width="444" height="46" rx="7" stroke="#E8CFA7"/>
-  <circle cx="762" cy="853" r="11" fill="#B97724"/>
-  <text x="762" y="857" text-anchor="middle" fill="#FFFFFF" font-family="Microsoft YaHei, sans-serif" font-size="11" font-weight="700">4</text>
-  <text class="step-title" x="784" y="850">Answer Composer</text>
-  <text class="step-body" x="784" y="867">生成带引用的答案；优质综合结论可回写 synthesis</text>
-
-  <!-- Storage layer -->
-  <rect class="panel" x="1258" y="138" width="500" height="800" rx="12"/>
-  <text class="panel-head" x="1280" y="176">04 持久化与索引</text>
-  <text class="panel-sub" x="1280" y="199">事实、知识、状态与检索产物分层保存</text>
-
-  <rect x="1280" y="222" width="216" height="112" rx="8" fill="#F1F7F4" stroke="#CFE0D7"/>
-  <text class="box-title" x="1298" y="250">raw/ 原始层</text>
-  <text class="box-body" x="1298" y="276">只读、不可变</text>
-  <text class="box-body" x="1298" y="298">原文 + source_id + locator</text>
-  <text class="box-body" x="1298" y="320">PDF / 网页 / 音视频</text>
-
-  <rect x="1520" y="222" width="216" height="112" rx="8" fill="#F1F7F4" stroke="#CFE0D7"/>
-  <text class="box-title" x="1538" y="250">wiki/ 知识层</text>
-  <text class="box-body" x="1538" y="276">Markdown + frontmatter</text>
-  <text class="box-body" x="1538" y="298">source / entity / concept</text>
-  <text class="box-body" x="1538" y="320">synthesis / overview</text>
-
-  <rect class="box" x="1280" y="350" width="216" height="112" rx="8"/>
-  <text class="box-title" x="1298" y="378">Metadata DB</text>
-  <text class="box-body" x="1298" y="404">state.json / source hash</text>
-  <text class="box-body" x="1298" y="426">页面依赖、权限、任务状态</text>
-  <text class="box-body" x="1298" y="448">SQLite → PostgreSQL</text>
-
-  <rect class="box" x="1520" y="350" width="216" height="112" rx="8"/>
-  <text class="box-title" x="1538" y="378">Search Index</text>
-  <text class="box-body" x="1538" y="404">BM25 / Vector / rerank</text>
-  <text class="box-body" x="1538" y="426">标题、摘要、标签、正文</text>
-  <text class="box-body" x="1538" y="448">可全量重建</text>
-
-  <rect class="box" x="1280" y="478" width="216" height="112" rx="8"/>
-  <text class="box-title" x="1298" y="506">Knowledge Graph</text>
-  <text class="box-body" x="1298" y="532">wikilink 确定性边</text>
-  <text class="box-body" x="1298" y="554">LLM 推断关系边</text>
-  <text class="box-body" x="1298" y="576">多跳检索与社区摘要</text>
-
-  <rect class="box" x="1520" y="478" width="216" height="112" rx="8"/>
-  <text class="box-title" x="1538" y="506">Object Store</text>
-  <text class="box-body" x="1538" y="532">图片、附件、导出文件</text>
-  <text class="box-body" x="1538" y="554">本地磁盘 → S3</text>
-  <text class="box-body" x="1538" y="576">按内容哈希寻址</text>
-
-  <rect x="1280" y="606" width="216" height="112" rx="8" fill="#FBF0EE" stroke="#E9C3BD"/>
-  <text class="box-title" x="1298" y="634">Git / Audit</text>
-  <text class="box-body" x="1298" y="660">每次提交一个版本</text>
-  <text class="box-body" x="1298" y="682">who / when / why / diff</text>
-  <text class="box-body" x="1298" y="704">回滚与代码评审</text>
-
-  <rect x="1520" y="606" width="216" height="112" rx="8" fill="#FBF0EE" stroke="#E9C3BD"/>
-  <text class="box-title" x="1538" y="634">Backup / Restore</text>
-  <text class="box-body" x="1538" y="660">快照、异地备份</text>
-  <text class="box-body" x="1538" y="682">索引可重建</text>
-  <text class="box-body" x="1538" y="704">RPO / RTO 与演练</text>
-
-  <rect x="1280" y="738" width="456" height="150" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="section-label" x="1298" y="766">一致性与恢复顺序</text>
-  <text class="box-body" x="1298" y="796">1. 写 raw/ 与新版本 Markdown</text>
-  <text class="box-body" x="1298" y="821">2. 提交 Metadata DB 与 source map</text>
-  <text class="box-body" x="1298" y="846">3. 异步重建 Search Index / Graph</text>
-  <text class="box-body" x="1298" y="871">4. 记录 Git 版本与审计事件</text>
-
-  <!-- Cross-layer arrows -->
-  <line x1="320" y1="236" x2="352" y2="236" stroke="#26454B" stroke-width="2" marker-end="url(#arrow-ink)"/>
-  <line x1="660" y1="236" x2="694" y2="236" stroke="#23766F" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
-  <text class="flow-label" x="672" y="226" text-anchor="middle">WRITE</text>
-
-  <line x1="660" y1="500" x2="694" y2="500" stroke="#C17B24" stroke-width="2.5" marker-end="url(#arrow-amber)"/>
-  <text class="flow-label-query" x="676" y="490" text-anchor="middle">READ</text>
-  <line x1="1234" y1="500" x2="1254" y2="500" stroke="#C17B24" stroke-width="2.5" marker-end="url(#arrow-amber)"/>
-
-  <line x1="1234" y1="680" x2="1254" y2="680" stroke="#23766F" stroke-width="2.5" marker-end="url(#arrow-teal)"/>
-  <line x1="1254" y1="735" x2="1234" y2="735" stroke="#26454B" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-ink)"/>
-  <text class="small" x="1244" y="756" text-anchor="middle">state / freshness</text>
-
-  <path d="M 1210 644 C 1225 644 1225 800 1205 800" fill="none" stroke="#C25A4D" stroke-width="1.8" stroke-dasharray="6 5" marker-end="url(#arrow-ink)"/>
-  <text class="small" x="1200" y="828" text-anchor="middle" fill="#A94F43">lint 回查</text>
-
-  <!-- Governance -->
-  <rect class="panel" x="42" y="970" width="1716" height="178" rx="12"/>
-  <text class="panel-head" x="64" y="1008">05 横切能力</text>
-  <text class="panel-sub" x="64" y="1031">贯穿写入、查询与维护流程</text>
-
-  <rect x="64" y="1052" width="310" height="68" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="box-title" x="82" y="1079">安全与隔离</text>
-  <text class="box-body" x="82" y="1102">RBAC、租户边界、敏感信息过滤</text>
-
-  <rect x="392" y="1052" width="310" height="68" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="box-title" x="410" y="1079">质量评估</text>
-  <text class="box-body" x="410" y="1102">黄金问题集、引用正确率、回归测试</text>
-
-  <rect x="720" y="1052" width="310" height="68" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="box-title" x="738" y="1079">人工审核</text>
-  <text class="box-body" x="738" y="1102">低置信度、冲突与高风险页面</text>
-
-  <rect x="1048" y="1052" width="310" height="68" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="box-title" x="1066" y="1079">成本与限流</text>
-  <text class="box-body" x="1066" y="1102">Token 预算、批处理、缓存、降级策略</text>
-
-  <rect x="1376" y="1052" width="360" height="68" rx="8" fill="#F6F6F1" stroke="#D9DDD7"/>
-  <text class="box-title" x="1394" y="1079">可观测性</text>
-  <text class="box-body" x="1394" y="1102">trace、指标、审计、告警与失败重放</text>
+  <rect x="0" y="0" width="1800" height="1080" fill="#F3F2ED"/>
+<text class="title" x="48" y="62">LLM Wiki 技术架构</text>
+<text class="subtitle" x="48" y="96">写入时编译知识，查询时读取结构，持续校验并演进</text>
+<rect x="1614.0" y="44" width="138.0" height="26" rx="13" fill="#059669"/>
+<text class="pill-text" x="1683.0" y="61.5" text-anchor="middle">LINT / GIT · 巡检</text>
+<rect x="1471.2" y="44" width="130.8" height="26" rx="13" fill="#C17B24"/>
+<text class="pill-text" x="1536.6000000000001" y="61.5" text-anchor="middle">READ PATH · 读取</text>
+<rect x="1321.2" y="44" width="138.0" height="26" rx="13" fill="#2563EB"/>
+<text class="pill-text" x="1390.2" y="61.5" text-anchor="middle">WRITE PATH · 写入</text>
+<text class="legend-text" x="1752" y="96" text-anchor="end">四层架构 · 三条链路 · 一个巡检闭环</text>
+<rect x="48" y="128" width="292" height="720" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+<text class="panel-head" x="68" y="162">01  接入层</text>
+<text class="panel-sub" x="68" y="184">人、Agent 与外部同步</text>
+<rect x="66" y="202" width="256" height="103" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="80" y="230">Web / CLI / Local Agent</text>
+<text class="box-body" x="80" y="250">浏览、问答、审核与批处理</text>
+<text class="box-body" x="80" y="268">本地沙箱 · 批处理脚本与评测</text>
+<text class="small" x="80" y="286">HTTPS · JSON-RPC</text>
+<rect x="66" y="351" width="256" height="103" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="80" y="379">MCP Server</text>
+<text class="box-body" x="80" y="399">search / read / create / edit</text>
+<text class="box-body" x="80" y="417">标准工具协议 · 幂等调用</text>
+<text class="small" x="80" y="435">stdio · Streamable HTTP</text>
+<rect x="66" y="500" width="256" height="103" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="80" y="528">Web Clipper / Webhook</text>
+<text class="box-body" x="80" y="548">网页、PDF、音视频增量摄入</text>
+<text class="box-body" x="80" y="566">SHA-256 幂等指纹去重</text>
+<text class="small" x="80" y="584">Webhook + 幂等键</text>
+<rect x="66" y="649" width="256" height="140" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="80" y="677">请求与任务契约</text>
+<text class="box-body" x="80" y="697">• tenant_id / actor / trace_id</text>
+<text class="box-body" x="80" y="715">• 同步读·搜 vs 异步写·巡检</text>
+<text class="box-body" x="80" y="733">• 高风险变更进入人工审核</text>
+<text class="box-body" x="80" y="751">• 取消、重试与死信队列</text>
+<text class="box-body" x="80" y="769">• 审计追踪与失败重放</text>
+<rect x="368" y="128" width="292" height="720" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+<text class="panel-head" x="388" y="162">02  服务与调度</text>
+<text class="panel-sub" x="388" y="184">路由、鉴权、队列与模型网关</text>
+<rect x="386" y="202" width="256" height="103" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="400" y="230">API / MCP Router + Auth</text>
+<text class="box-body" x="400" y="250">RBAC、租户隔离与限流</text>
+<text class="box-body" x="400" y="268">幂等、审计上下文注入</text>
+<text class="small" x="400" y="286">HTTP Middleware / Auth Context</text>
+<rect x="386" y="323.0" width="256" height="103" rx="8" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.25"/>
+<text class="box-title-blue" x="400" y="351.0">Ingest &amp; Lint Job Queue</text>
+<text class="box-body" x="400" y="371.0">优先级、指数退避与重试</text>
+<text class="box-body" x="400" y="389.0">死信队列 DLQ · 幂等键</text>
+<text class="small" x="400" y="407.0">SQLite → PG SKIP LOCKED / Redis</text>
+<rect x="386" y="444.0" width="256" height="103" rx="8" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.25"/>
+<text class="box-title-amber" x="400" y="472.0">Query Orchestrator</text>
+<text class="box-body" x="400" y="492.0">意图路由、Token 预算</text>
+<text class="box-body" x="400" y="510.0">上下文装配与答案组装</text>
+<text class="small" x="400" y="528.0">内部编排调用</text>
+<rect x="386" y="565.0" width="256" height="139" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="400" y="593.0">Model Gateway &amp; Scheduler</text>
+<text class="box-body" x="400" y="613.0">• 结构化输出（JSON Schema）</text>
+<text class="box-body" x="400" y="631.0">• Embedding / Rerank 路由</text>
+<text class="box-body" x="400" y="649.0">• 增量 / 定时 Lint 巡检调度</text>
+<text class="box-body" x="400" y="667.0">• 批处理、缓存与降级</text>
+<text class="small" x="400" y="685.0">OpenAI-Compatible / 结构化输出</text>
+<rect x="386" y="722.0" width="256" height="104" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="400" y="750.0">任务状态机（单向推进）</text>
+<text class="box-body" x="400" y="770.0">queued → running → validating</text>
+<text class="box-body" x="400" y="788.0">→ committing → indexed</text>
+<text class="box-body" x="400" y="806.0">失败：retry / dead-letter / rollback</text>
+<rect x="688" y="128" width="544" height="720" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+<text class="panel-head" x="708" y="162">03  Wiki Kernel</text>
+<text class="panel-sub" x="708" y="184">核心编排与校验 · LLM 提 PageOps，Kernel 验证并原子提交</text>
+<rect x="706" y="202" width="508" height="297" rx="10" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.6"/>
+<text class="box-title-blue" x="722" y="228">WRITE PATH / 写入时编译与 RSI 修订</text>
+<text class="small" x="722" y="248">结构化 PageOps：提案 → 校验 → 原子落库</text>
+<circle cx="736" cy="276" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="280" text-anchor="middle">1</text>
+<text class="step-title" x="754" y="275">Source Resolver</text>
+<text class="step-body" x="754" y="292">SHA-256 去重，定位受影响页面与来源</text>
+<circle cx="736" cy="312" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="316" text-anchor="middle">2</text>
+<text class="step-title" x="754" y="311">Context Builder</text>
+<text class="step-body" x="754" y="328">装载 index / MOC、邻接页与未决冲突</text>
+<circle cx="736" cy="348" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="352" text-anchor="middle">3</text>
+<text class="step-title" x="754" y="347">LLM Extractor / Planner</text>
+<text class="step-body" x="754" y="364">生成 CREATE · UPDATE · LINK · FLAG</text>
+<circle cx="736" cy="384" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="388" text-anchor="middle">4</text>
+<text class="step-title" x="754" y="383">Validation Kernel</text>
+<text class="step-body" x="754" y="400">Schema、wikilink、越权与冲突校验</text>
+<circle cx="736" cy="420" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="424" text-anchor="middle">5</text>
+<text class="step-title" x="754" y="419">Transaction Writer + Projector</text>
+<text class="step-body" x="754" y="436">多存储原子提交，失败整组回滚</text>
+<rect x="720" y="445" width="480" height="42" rx="6" fill="#EFF6FF" stroke="none" stroke-width="1.25"/>
+<text class="note-blue" x="732" y="463">• 任一步失败则整组 PageOps 回滚，不留半更新状态</text>
+<text class="note-blue" x="732" y="479">• 高风险 / 冲突提案挂起至人工审核队列，不自动入库</text>
+<rect x="706" y="545" width="508" height="281" rx="10" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.6"/>
+<text class="box-title-amber" x="722" y="571">READ PATH / 查询读取与 LINT 体检</text>
+<text class="small" x="722" y="591">索引路由 → 混合检索 → 正文回读 → 组装答案</text>
+<circle cx="736" cy="619" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="623" text-anchor="middle">1</text>
+<text class="step-title" x="754" y="618">Index Router</text>
+<text class="step-body" x="754" y="635">先读 index.md / MOC 定位候选页</text>
+<circle cx="736" cy="655" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="659" text-anchor="middle">2</text>
+<text class="step-title" x="754" y="654">Hybrid Retriever</text>
+<text class="step-body" x="754" y="671">BM25 + Vector + Rerank + 1~2 跳图扩展</text>
+<circle cx="736" cy="691" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="695" text-anchor="middle">3</text>
+<text class="step-title" x="754" y="690">Page Reader</text>
+<text class="step-body" x="754" y="707">正文、反向链接、来源定位与冲突态</text>
+<circle cx="736" cy="727" r="9.5" fill="#23766F"/>
+<text class="step-num" x="736" y="731" text-anchor="middle">4</text>
+<text class="step-title" x="754" y="726">Answer Composer</text>
+<text class="step-body" x="754" y="743">带引用的答案，优质结论可回写 synthesis</text>
+<rect x="720" y="752" width="480" height="62" rx="6" fill="#ECFDF5" stroke="none" stroke-width="1.25"/>
+<text class="note-green-strong" x="732" y="770">LINT 持续巡检与 RSI 自进化</text>
+<text class="note-green" x="732" y="786">扫描死链 / 过期 / 矛盾 / 未命中缺口 → 生成修订候选</text>
+<text class="note-green" x="732" y="802">→ 低风险自动通过，高风险人工审核后进 Git</text>
+<rect x="1260" y="128" width="492" height="720" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+<text class="panel-head" x="1280" y="162">04  持久化与索引</text>
+<text class="panel-sub" x="1280" y="184">事实、知识、状态与检索产物分层保存</text>
+<rect x="1278.0" y="202" width="222.0" height="104" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="1292.0" y="230">raw/ 原始层</text>
+<text class="box-body" x="1292.0" y="250">只读不可变 · 按内容哈希寻址</text>
+<text class="box-body" x="1292.0" y="268">PDF / 网页 / 音视频 / 附件</text>
+<text class="box-body" x="1292.0" y="286">本地沙箱 → S3 / OSS</text>
+<rect x="1512.0" y="202" width="222.0" height="104" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="1526.0" y="230">wiki/ 知识层</text>
+<text class="box-body" x="1526.0" y="250">Markdown + YAML Frontmatter</text>
+<text class="box-body" x="1526.0" y="268">MOC / Playbooks / Domains</text>
+<text class="box-body" x="1526.0" y="286">含 _staging / _archive 分层</text>
+<rect x="1278.0" y="352" width="222.0" height="104" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="1292.0" y="380">Metadata DB</text>
+<text class="box-body" x="1292.0" y="400">状态、去重、依赖与权限</text>
+<text class="box-body" x="1292.0" y="418">审核提案与任务状态</text>
+<text class="box-body" x="1292.0" y="436">SQLite → PostgreSQL</text>
+<rect x="1512.0" y="352" width="222.0" height="104" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="1526.0" y="380">Search &amp; Graph</text>
+<text class="box-body" x="1526.0" y="400">BM25 + Vector + Rerank</text>
+<text class="box-body" x="1526.0" y="418">wikilink 边与多跳索引</text>
+<text class="box-body" x="1526.0" y="436">可由 Markdown 全量重建</text>
+<rect x="1278" y="502" width="456" height="86" rx="8" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.25"/>
+<text class="box-title-green" x="1292" y="530">Git / Audit 审计与版本账本</text>
+<text class="box-body" x="1292" y="550">每次迭代生成可追溯 Commit（who / when / why / diff）</text>
+<text class="box-body" x="1292" y="568">一键回滚 · 审批留痕</text>
+<rect x="1278" y="634" width="456" height="150" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.25"/>
+<text class="box-title" x="1292" y="662">一致性与恢复顺序（不可颠倒）</text>
+<text class="box-body" x="1292" y="683">1. 写 raw/ 原始文件与新版本 wiki/ Markdown</text>
+<text class="box-body" x="1292" y="703">2. 事务提交 Metadata DB 与 source_map</text>
+<text class="box-body" x="1292" y="723">3. 异步重建 / 增量更新 Search Index &amp; Graph</text>
+<text class="box-body" x="1292" y="743">4. 记录 Git 版本快照与完整 Audit 审计事件</text>
+<text class="box-body" x="1292" y="763">5. 幂等：source_hash 防重复摄入</text>
+<line x1="342.0" y1="232.0" x2="364.0" y2="232.0" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-write)"/>
+<text class="lane" x="344" y="225">写入</text>
+<line x1="342.0" y1="474.0" x2="364.0" y2="474.0" stroke="#C17B24" stroke-width="1.8" marker-end="url(#arrow-read)"/>
+<text class="lane-read" x="344" y="467.0">查询</text>
+<line x1="662.0" y1="248.0" x2="684.0" y2="248.0" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-write)"/>
+<text class="lane" x="663" y="240">WRITE</text>
+<line x1="662.0" y1="591.0" x2="684.0" y2="591.0" stroke="#C17B24" stroke-width="2.2" marker-end="url(#arrow-read)"/>
+<text class="lane-read" x="663" y="583">READ</text>
+<line x1="1234.0" y1="244.0" x2="1256.0" y2="244.0" stroke="#2563EB" stroke-width="2.2" marker-end="url(#arrow-write)"/>
+<text class="lane" x="1235" y="236">提交</text>
+<line x1="1234.0" y1="522.0" x2="1256.0" y2="522.0" stroke="#059669" stroke-width="2.0" marker-end="url(#arrow-lint)"/>
+<text class="lane-lint" x="1235" y="516">审计</text>
+<path d="M 1320.0 848 L 1320.0 874 L 600.0 874" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4"/>
+<path d="M 960.0 874 L 960.0 824.0" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow-lint)"/>
+<path d="M 514.0 874 L 514.0 846.0" fill="none" stroke="#059669" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow-lint)"/>
+<text class="lane-lint" x="974.0" y="866">lint 回查 · state / freshness 闭环</text>
+<text class="lane-lint" x="376" y="866">增量 / 定时 Lint 巡检调度</text>
+<rect x="48" y="920" width="1704" height="112" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+<text class="foot-title" x="68" y="952">横切能力</text>
+<text class="foot-sub" x="168" y="952">贯穿写入、查询与维护流程，由 02 调度与 03 校验统一执行</text>
+<rect x="68.0" y="966" width="323.2" height="50" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.1"/>
+<text class="foot-item" x="80.0" y="987">安全与隔离</text>
+<text class="foot-body" x="80.0" y="1005">RBAC、租户边界、敏感信息过滤</text>
+<rect x="403.2" y="966" width="323.2" height="50" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.1"/>
+<text class="foot-item" x="415.2" y="987">质量评估</text>
+<text class="foot-body" x="415.2" y="1005">黄金问题集、引用正确率、回归测试</text>
+<rect x="738.4" y="966" width="323.2" height="50" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.1"/>
+<text class="foot-item" x="750.4" y="987">人工审核</text>
+<text class="foot-body" x="750.4" y="1005">低置信度、冲突与高风险页面</text>
+<rect x="1073.6" y="966" width="323.2" height="50" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.1"/>
+<text class="foot-item" x="1085.6" y="987">成本与限流</text>
+<text class="foot-body" x="1085.6" y="1005">Token 预算、批处理、缓存、降级</text>
+<rect x="1408.8" y="966" width="323.2" height="50" rx="8" fill="#F6F6F1" stroke="#D9DDD7" stroke-width="1.1"/>
+<text class="foot-item" x="1420.8" y="987">可观测性</text>
+<text class="foot-body" x="1420.8" y="1005">trace、指标、审计、告警与失败重放</text>
 </svg>
