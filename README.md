@@ -1,8 +1,8 @@
-# Wiki RSI v0.4 交互捕获与实时缺口
+# Wiki RSI v0.7 三层递归
 
-**让知识库自己发现缺口，但改不改由人决定。**
+**事实先成账本，策略受验证门禁，结构由输入派生；改不改仍由人决定。**
 
-这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了默认手动的扫描计划；v0.4 再把工程师的真实提问、追问和备注接进闭环：低置信度提问自动生成实时缺口，备注先生成暂存候选，仍然要过门禁、人工审核和 Git。
+这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了默认手动的扫描计划；v0.4 把工程师的真实提问、追问和备注接进闭环；v0.5 增加**事实递归**：从 `raw/` 源文档可插拔地抽取 Claim 到独立账本，用确定性决策维护增量事实，再把结果投影到页面的受管区块，查询引用同步关联 Claim；v0.6 增加**策略递归**：运行参数收敛为宪法层约束下的版本化策略包，冻结验证集严格提升才接受，并复用 Git 批次回滚；v0.7 增加**结构递归**：从页面、术语表与 Claim 账本确定性派生总览、领域、社区与事实综合视图到 `.work/views/`，可校验、可幂等重建、可回滚，不引入新事实源。
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
@@ -28,6 +28,22 @@ npm run scan -- --tier nightly --trigger manual
 
 # 5) 直接看缺口报告（只读 API）
 curl http://127.0.0.1:8787/api/gap-report
+
+# 6) 事实递归：从 raw/ 文档抽取 Claim 到账本并投影页面（v0.5）
+npm run ingest -- --doc coolant-spec-v2 --dry-run   # 只读预演
+npm run ingest -- --doc coolant-spec-v2            # 正式摄入：账本 + 受管区块 + Git 提交
+npm run ingest -- --all                            # 全量初始化账本
+
+# 7) 策略递归：宪法层 + 冻结验证集 + 严格提升门禁（v0.6）
+npm run policy -- status
+npm run policy -- propose --auto                   # 在当前验证集上探索严格提升候选
+npm run policy -- validate --candidate <policy_id>
+npm run policy -- accept --candidate <policy_id>
+
+# 8) 结构递归：派生结构视图到 .work/views/（v0.7）
+npm run structure -- build                         # 可加 --work <dir> / --json
+npm run structure -- status
+npm run structure -- verify
 ```
 
 `npm run demo` 会依次做：
@@ -131,6 +147,8 @@ POST /api/interactions
 ## 3. 它到底怎么工作
 
 参考架构图：[docs/llm-wiki-architecture.png](docs/llm-wiki-architecture.png)（源文件 [.svg](docs/llm-wiki-architecture.svg)）。
+v0.7 当前架构状态图：[docs/architecture-v0.7-status.png](docs/architecture-v0.7-status.png)（源文件 [.svg](docs/architecture-v0.7-status.svg)）。
+v0.5 历史实现状态图：[docs/architecture-v0.5-status.png](docs/architecture-v0.5-status.png)（源文件 [.svg](docs/architecture-v0.5-status.svg)）。
 
 ```text
 原始文档/术语表（fixtures，只读）
@@ -173,7 +191,7 @@ POST /api/interactions
 └──────────────────────┘
 ```
 
-### 九个关键设计决定
+### 关键设计决定
 
 1. **先冻结真值，再检测。** `fixtures/sandbox/eval/defects.json` 有 14 条预埋缺陷和 SHA-256 校验和。检测器只能读页面/来源，不能读答案；评测时再加载真值，避免"对着答案写检测器"。
 2. **禁止自由改写。** 候选操作只有 `ADD_ALIAS`、`REPLACE_LINK`、`UPDATE_SOURCE`、`MARK_STALE`、`ADD_CONFLICT`、`CREATE_PAGE` 和 v0.4 新增的 `APPEND_SECTION` 七种；自由正文改写不在白名单里，必须人来。`APPEND_SECTION` 只追加带交互来源的工程师备注章节，仍需审核。
@@ -184,6 +202,111 @@ POST /api/interactions
 7. **先预检，再提交。** v0.2 把待应用候选放到临时副本里真实演一遍并复算终态；查询命中率或修复率下降就阻断，正式工作区、候选状态和 Git 历史都不动。详见 [v0.2 提案](openspec/changes/wiki-rsi-v0-2-regression-gate/proposal.md)。
 8. **扫描默认不自动跑，手动激活才生效。** v0.3 的计划配置默认 `mode: manual`，`serve`/`demo`/测试不会创建执行扫描的计时器；把 `state/schedule.json` 改成 `mode: active` 后，运行中的控制台会自动重载并在下一次检查时启动，改回 `manual` 立即停止。详见 [v0.3 提案](openspec/changes/wiki-rsi-v0-3-scan-schedule/proposal.md)。
 9. **交互先记录，备注先提案。** v0.4 把提问、追问和备注当作使用信号，而不是直接写库：低置信度提问自动进缺口报告，备注转成待审核候选；所有正式写入仍走门禁、人工和 Git。详见 [v0.4 提案](openspec/changes/wiki-rsi-v0-4-interaction-capture/proposal.md)。
+10. **事实账本先于页面。** v0.5 把实体属性事实独立成 Claim/Evidence/Decision 账本（`.work/claims/`），同一逻辑键按权威等级 → 版本号 → 生效日期做确定性对账，旧结论保留历史而不是物理删除；Wiki 页面只通过受管区块投影账本，不覆盖人工正文与 frontmatter。详见 [v0.5 提案](openspec/changes/wiki-rsi-v0-5-fact-recursion/proposal.md)。
+11. **策略不能改宪法，且必须严格提升。** v0.6 把覆盖阈值、审核阈值与风险范围、置信度权重、候选与门禁限额收敛到版本化策略包（`.work/policy/`）；不可改写的宪法层约束边界与不变量，冻结验证集评估候选，综合分严格提升且无指标回退、无安全违规才能接受；接受后走 Git 提交与现有批次回滚。详见 [v0.6 提案](openspec/changes/wiki-rsi-v0-6-policy-recursion/proposal.md)。
+12. **结构视图是派生展示，不是第二事实源。** v0.7 从页面、术语表与 Claim 账本确定性生成总览、领域、社区与事实综合视图到 `.work/views/`，带 manifest 校验和与受管边界；不写回 wiki、不改变查询评测，篡改可检测、同输入幂等、变更走 Git 批次可回滚。详见 [v0.7 提案](openspec/changes/wiki-rsi-v0-7-structure-recursion/proposal.md)。
+
+### 事实递归（v0.5）
+
+```text
+raw/index.json + raw/docs/*.md
+        │  版本选择（active 且已生效的最高版本）+ SHA-256 幂等
+        ▼
+抽取器（默认 rule，可选 llm）──► 确定性校验（实体/引文/版本/路径）
+        │  伪造引文、未知实体进入 rejected，不落账
+        ▼
+planClaimOps 纯函数对账 ──► ADD / NOOP / COEXIST / UPDATE / DISPUTE / INVALIDATE
+        ▼
+claims/claims.json（快照）+ claims/decisions.jsonl（追加）+ claims/ingest-state.json（源哈希）
+        ▼
+投影：受管区块 `## 事实清单（自动生成）` + 缺页草稿 + wiki/index.md + wiki/log.md
+        ▼
+一个 Git commit + state/batches/batch-<ts>-ingest.json（可用现有 rollbackBatch 回滚）
+```
+
+- **账本独立于页面。** 事实保存在 `.work/claims/`：`claims.json` 是当前 Claim 快照，`decisions.jsonl` 只追加决策，`ingest-state.json` 记录源文档 SHA-256 与已选版本。三者与页面、索引、日志在同一次摄入提交里写入。
+- **六类决策。** 无同键且无其他 scope → `ADD`；仅有其他 scope → `COEXIST`；归一化值相同 → `NOOP`；值不同且新来源严格更优 → `UPDATE`（旧 Claim 置 `superseded` 并写 `superseded_by`）；否则 → `DISPUTE`（新 Claim 为 `disputed`，旧 Claim 保持 `active` 并记录 `disputed_by`）；旧 Claim 全部来源版本已废止且本次未覆盖 → `INVALIDATE`。
+- **页面是派生视图。** 投影只替换 `<!-- claims:begin -->` 与 `<!-- claims:end -->` 之间的内容，插在 `## 变更记录` 前；人工正文、frontmatter 的 `attributes` 与 `sources` 保持原样。缺页实体按 glossary 元数据生成 `status: draft` 草稿页。
+- **抽取器可插拔。** 默认 `rule`：离线消费 `raw/index.json` 的 `attributes`，在原文按精确子串或行级 token 覆盖率定位 `quote/locator/line/match`；无 `attributes` 且单实体提及的文档解析 `key: value` / `key：value` 行。`--extractor llm` 使用 OpenAI 兼容 `/chat/completions`（`OPENAI_API_KEY`、可选 `OPENAI_BASE_URL`、`WIKI_LLM_MODEL`，默认 `gpt-4o-mini`），输出走同一套校验；缺少密钥时明确报错，不静默降级。
+- **查询兼容。** `query()` 在结果中追加 `claims`、在 citation 追加 `claim_ids`；未运行 ingest 的空账本工作区，其余字段与评测口径不变，`npm run demo` 的 14→16 页、22/24 命中、2 条 pending 等指标保持一致。
+- **dry-run 与回滚。** `--dry-run` 只返回将产生的决策，不写文件、不提交；正式摄入生成 `kind: "ingest"` 批次记录，可用 `npm run rollback -- --batch <batch-id>` 回滚账本、页面与日志。
+
+`npm run ingest` 用法：
+
+```bash
+npm run ingest -- --doc <doc_id> [--dry-run] [--extractor rule|llm] [--work <dir>]
+npm run ingest -- --all [--dry-run] [--extractor rule|llm] [--work <dir>]
+```
+
+必须且只能提供 `--doc` 或 `--all` 之一；参数缺失、来源不存在或抽取器不可用时返回非零退出码和中文错误信息。完整规格见 [claim-ledger](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/claim-ledger/spec.md)、[raw-ingest](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/raw-ingest/spec.md) 与 [claim-projection](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/claim-projection/spec.md)。
+
+### 策略递归（v0.6）
+
+```text
+policy/constitution.json（不可改写的不变量 + 参数边界 + checksum）
+policy/validation-set.json（24 条查询用例 + 14 条审核边界用例 + checksum）
+        │
+        ▼
+proposePolicy / proposeAutoPolicy ──► 候选策略（state/policy-candidates/）
+        │  宪法层与配置边界校验（硬拦截高风险与危险配置）
+        ▼
+validatePolicyCandidate ──► 评估 active 与候选 ──► 严格提升 + 无指标回退 + 无安全违规
+        │  validated 才能进入接受；验证集 checksum 被篡改则失败
+        ▼
+acceptPolicy ──► policy/active.json + versions/<id>.json + wiki/log.md + Git commit
+        ▼
+state/batches/batch-<ts>-policy.json（kind=policy，可被现有 rollbackBatch 回滚）
+```
+
+- **版本化策略包。** `.work/policy/` 保存宪法层 `constitution.json`、冻结验证集 `validation-set.json`、生效策略 `active.json` 与历史版本 `versions/<policy_id>.json`；候选和事件在 `.work/state/policy-candidates/`、`.work/state/policy-events.jsonl`。默认策略参数与 v0.5 硬编码逐项一致，旧工作区调用 `ensureWork` 自动补建，行为不漂移。
+- **宪法层不可改写。** `constitution-v1` 声明不变量（高风险必须人工、拒绝门禁失败候选、策略变更必须验证与严格提升、离线默认等）与 `knob_bounds`；检查 canonical JSON 的 SHA-256 checksum，篡改后加载直接抛出 `宪法层校验失败`。参数边界包括查询覆盖阈值 0.05–0.35、自动审核阈值 0.65–0.95、`auto_risks` 只能含 `low/medium`、置信度权重各 0.05–0.7 且和为 1、候选与门禁限额区间等。
+- **冻结验证集与严格提升。** 验证集含 24 条查询用例与 14 条审核边界用例（覆盖低/中/高风险、置信度边界、门禁失败与三态期望），任意篡改导致加载失败。评估纯函数输出查询/审核指标与综合分（默认策略基线 `query_accuracy=0.9583`、`review_accuracy=1`、`safety_violations=0`、`score=0.9791`）；候选必须严格提升综合分，且准确率类指标不降、错误/安全违规类指标不升，否则验证为 `rejected` 且无法接受。
+- **自动探索保守选择。** `propose --auto` 只探索单参数邻域（查询阈值、审核阈值、自动风险范围），按综合分降序、配置改动距离升序、标签字典序选择；没有严格提升候选时返回 `proposed=null` 与原因，不强造变更。`collectPolicySignals` 聚合审核、交互、候选、账本与批次摘要作为证据写入候选。
+- **运行期读取与回滚。** `query()`、`autoReview()`、候选置信度与上限、门禁限额与备注长度、交互阈值与备注长度都读取生效策略；高风险候选无论策略如何都强制人工。`acceptPolicy` 写 active/新版本、将旧版本标记 `superseded`、追加 `wiki/log.md` 并生成 `policy(...)` Git 提交与 `kind:"policy"` 批次；`rollbackBatch` 可恢复上一版本且日志干净。
+
+`npm run policy` 用法：
+
+```bash
+npm run policy -- status [--json] [--work <dir>]
+npm run policy -- list [--json] [--work <dir>]
+npm run policy -- propose --changes '{"query":{"coverage_threshold":0.12}}' [--rationale <说明>] [--author <作者>]
+npm run policy -- propose --auto [--work <dir>]
+npm run policy -- validate --candidate <policy_id> [--work <dir>]
+npm run policy -- accept --candidate <policy_id> [--reviewer <审核人>] [--work <dir>]
+```
+
+完整规格见 [policy-constitution](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-constitution/spec.md)、[policy-validation](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-validation/spec.md)、[policy-lifecycle](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-lifecycle/spec.md) 与 [policy-runtime](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-runtime/spec.md)。
+
+### 结构递归（v0.7）
+
+```text
+页面（tags/links/sources） + 术语表 + Claim 账本
+        │  规范化输入快照 → source_digest = sha256(canonical snapshot)
+        ▼
+确定性渲染 → views/overview.md、views/domains/<domain>.md、views/communities.md、views/synthesis.md
+        │  每个文件包裹 structure:managed 边界；manifest 记录文件 sha256 与输入计数
+        ▼
+幂等检查（同输入且完整则 unchanged，不重写/不提交）
+        ▼
+有变化：全量重写 views/ + 追加 wiki/log.md + Git commit structure(view-...)
+        ▼
+state/batches/batch-<ts>-structure.json（kind=structure，可被现有 rollbackBatch 回滚）
+```
+
+- **只派生，不发明。** 结构视图只读取现有页面、术语表与 Claim 账本：总览汇总页面/领域/社区/Claim 状态；领域按页面一级标签分组并细分二级标签，列出页面、已解析链接与映射到的相关 Claim；社区将页面链接计权 2、共享来源文档计权 +1，保留权重 ≥ 2 的边取连通分量并确定性编号；事实综合按实体分组展示 `active/disputed/invalidated/superseded` Claim、来源 locator/引文与状态说明，空账本明确提示，不虚构事实。
+- **隔离边界。** `loadStore` 只读取 `wiki/*.md`，`views/` 不进入检索索引与评测；构建不修改任何 wiki 内容页文件（只追加 `wiki/log.md` 审计行），不改变页面数、24 条查询结果、检测器缺口或 demo 指标。`ensureWork` 不自动生成视图，必须显式运行命令或调用 API。
+- **完整性与幂等。** 所有生成的 Markdown 文件使用 `<!-- structure:managed:begin ... -->` / `<!-- structure:managed:end -->` 受管边界，manifest 记录 `structure_version`、`view_id`、`source_digest`、`policy_id`、`inputs`、`files[{path,kind,sha256}]`、`generated_from` 与 `generated_at`。相同输入再次构建返回 `unchanged`，不重写文件、不追加日志、不产生 Git 提交或批次；文件被篡改时 `verify` 报告校验和不匹配，再次构建自动修复；源数据变化未重建时 `verify` 标记过期提示。
+- **可回滚。** 构建写入 `kind:"structure"` 批次并复用 `rollbackBatch`：回滚最近一次构建会恢复上一版视图与 manifest；回滚首次构建会删除视图文件；回滚后 `wiki/log.md` 无未提交残留。
+
+`npm run structure` 用法：
+
+```bash
+npm run structure -- [build] [--work <dir>] [--reviewer <审核人>] [--json]
+npm run structure -- status [--work <dir>] [--json]
+npm run structure -- verify [--work <dir>] [--json]
+```
+
+完整规格见 [structure-views](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-views/spec.md)、[structure-integrity](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-integrity/spec.md)、[structure-lifecycle](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-lifecycle/spec.md) 与 [structure-cli](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-cli/spec.md)。
 
 ### 扫描计划（v0.3）
 
@@ -232,20 +355,21 @@ POST /api/interactions
 
 ### 置信度与审核策略
 
-候选置信度由三个可复算分量合成：
+候选置信度默认由三个可复算分量合成（权重来自生效策略包，默认值与旧版一致）：
 
 ```text
 confidence = 0.45 × 证据强度 + 0.35 × 归因覆盖率 + 0.20 × 自洽性
 ```
 
-演示策略（`src/lib/review.mjs`）：
+默认演示策略（`src/lib/review.mjs` 读取 `.work/policy/active.json`）：
 
-- 门禁失败 → 直接驳回（原因 `gate_failed`）
-- 高风险（例如"无来源新建页面"）→ 留在待人工队列
-- 其余置信度 ≥ 0.70 → 自动通过，审核人记为 `auto-demo`
+- 门禁失败 → 直接驳回（原因 `gate_failed`；宪法层强制 `reject_gate_failed=true`）
+- 高风险（例如"无来源新建页面"）→ 始终留在待人工队列，任何策略都不能把 `high` 加入 `auto_risks`
+- 其余低/中风险且置信度 ≥ 0.70（默认 `review.auto_threshold`）→ 自动通过，审核人记为 `auto-demo`
 - 人工可驳回、可通过、可改 `proposed_value` 后通过
+- 调整阈值、风险范围、权重或限额必须通过 `npm run policy` 提案、验证与接受；不能直接改宪法层
 
-> **重要**：自动通过只用于演示闭环。真实环境应逐条人工确认，或把自动阈值、风险类型做成可配置策略。
+> **重要**：自动通过只用于演示闭环。真实环境应逐条人工确认，或通过策略验证流程逐步收紧阈值与风险类型。
 
 ### 回归预检（v0.2）
 
@@ -283,7 +407,16 @@ npm run apply -- --reviewer demo
 npm run rollback -- --batch <batch-id>
 npm run schedule:plan         # 只读查看未来扫描计划
 npm run scan -- --tier nightly --trigger manual   # 显式扫描一次，不创建计时器
-npm test                      # 46 个测试，含回归门禁、HTTP 控制台、扫描调度和交互捕获测试
+npm run ingest -- --doc coolant-spec-v2 [--dry-run] [--extractor rule|llm]   # v0.5 事实摄入
+npm run ingest -- --all       # v0.5 全量初始化事实账本
+npm run policy -- status      # v0.6 查看生效策略、宪法层与冻结验证集
+npm run policy -- propose --auto   # v0.6 自动探索严格提升候选
+npm run policy -- validate --candidate <policy_id>
+npm run policy -- accept --candidate <policy_id>
+npm run structure -- build    # v0.7 构建派生结构视图到 .work/views/
+npm run structure -- status   # v0.7 查看清单、新鲜度与完整性
+npm run structure -- verify   # v0.7 校验文件 sha256 与篡改/缺失
+npm test                      # 76 个测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归测试
 ```
 
 运行环境：Node.js ≥ 20（本机验证为 v25.7.0），**零运行时依赖**，不需要 `npm install` 安装业务包。
@@ -314,14 +447,20 @@ npm test                      # 46 个测试，含回归门禁、HTTP 控制台�
 │  │  ├─ schedule.mjs     扫描计划配置、校验、纯函数计划器
 │  │  ├─ scheduler.mjs    可选本地调度器、配置热加载
 │  │  ├─ scanner.mjs      扫描执行、锁、运行记录、候选合并
-│  │  └─ interactions.mjs 交互日志、实时缺口、备注候选、缺口报告
-│  ├─ commands/           demo / serve / query / eval / detect / propose / apply / rollback / reset / scan / schedule-plan
+│  │  ├─ interactions.mjs 交互日志、实时缺口、备注候选、缺口报告
+│  │  ├─ claims.mjs       v0.5 Claim 账本、决策日志、幂等源状态、纯函数对账
+│  │  ├─ extractor.mjs    v0.5 可插拔抽取器（rule 默认 / llm 可选）
+│  │  ├─ ingest.mjs       v0.5 单文档与全量摄入、校验、投影、批次提交
+│  │  ├─ policy-config.mjs v0.6 默认策略配置与生效策略读取（缺失回退默认）
+│  │  ├─ policy.mjs       v0.6 宪法层、冻结验证集、策略评估/生命周期与事件
+│  │  └─ structure.mjs    v0.7 派生结构视图、manifest 校验、幂等构建与状态
+│  ├─ commands/           demo / serve / query / eval / detect / propose / apply / rollback / reset / scan / schedule-plan / ingest / policy / structure
 │  └─ ui/                 控制台（原生 HTML/CSS/JS，无构建步骤）
 ├─ fixtures/sandbox/      合成知识库、来源、术语表、冻结真值、24 条查询
-├─ tests/                 46 个 node:test 测试
+├─ tests/                 76 个 node:test 测试（含 v0.5/v0.6/v0.7 三层递归）
 ├─ openspec/              OpenSpec 设计文档（变更 + 能力规格）
 ├─ docs/                  架构图、设计速读
-└─ .work/                 运行时沙箱（自动生成，内含独立 Git 仓库）
+└─ .work/                 运行时沙箱（自动生成，内含独立 Git 仓库；policy/ 与 views/ 为运行时产物）
 ```
 
 ---
@@ -354,6 +493,23 @@ npm test                      # 46 个测试，含回归门禁、HTTP 控制台�
 - [控制台侧栏界面提案](openspec/changes/wiki-rsi-console-sidebar/proposal.md)
 - [控制台侧栏设计](openspec/changes/wiki-rsi-console-sidebar/design.md)
 - [控制台导航规格](openspec/changes/wiki-rsi-console-sidebar/specs/review-console/spec.md)
+- [v0.5 事实递归提案](openspec/changes/wiki-rsi-v0-5-fact-recursion/proposal.md)
+- [v0.5 设计](openspec/changes/wiki-rsi-v0-5-fact-recursion/design.md)
+- [事实账本规格](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/claim-ledger/spec.md)
+- [源文档摄入规格](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/raw-ingest/spec.md)
+- [Claim 投影规格](openspec/changes/wiki-rsi-v0-5-fact-recursion/specs/claim-projection/spec.md)
+- [v0.6 策略递归提案](openspec/changes/wiki-rsi-v0-6-policy-recursion/proposal.md)
+- [v0.6 设计](openspec/changes/wiki-rsi-v0-6-policy-recursion/design.md)
+- [策略宪法层规格](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-constitution/spec.md)
+- [策略验证规格](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-validation/spec.md)
+- [策略生命周期规格](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-lifecycle/spec.md)
+- [策略运行期规格](openspec/changes/wiki-rsi-v0-6-policy-recursion/specs/policy-runtime/spec.md)
+- [v0.7 结构递归提案](openspec/changes/wiki-rsi-v0-7-structure-recursion/proposal.md)
+- [v0.7 设计](openspec/changes/wiki-rsi-v0-7-structure-recursion/design.md)
+- [结构视图规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-views/spec.md)
+- [结构完整性规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-integrity/spec.md)
+- [结构生命周期规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-lifecycle/spec.md)
+- [结构 CLI 规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-cli/spec.md)
 
 校验命令：
 
@@ -362,6 +518,9 @@ openspec validate wiki-rsi-v0-1 --strict
 openspec validate wiki-rsi-v0-2-regression-gate --strict
 openspec validate wiki-rsi-v0-3-scan-schedule --strict
 openspec validate wiki-rsi-v0-4-interaction-capture --strict
+openspec validate wiki-rsi-v0-5-fact-recursion --strict
+openspec validate wiki-rsi-v0-6-policy-recursion --strict
+openspec validate wiki-rsi-v0-7-structure-recursion --strict
 openspec validate wiki-rsi-console-sidebar --strict
 openspec validate --all --strict
 ```
@@ -379,6 +538,9 @@ openspec validate --all --strict
 - 回归预检以“当前最新终态”为参照，复制整个 `.work` 再评测；本地单人使用，没有并发锁、队列和强制绕过。
 - "修复率 71.4%"不是 100%：2 条覆盖不足需要补来源/补页面，2 条过期只标记、正文等人工，1 条未来版本被门禁挡住。
 - v0.4 已补交互日志、实时缺口和备注候选；未实现反馈自适应（用缺口自动扩查询集）、外部聊天渠道接入、50–80 页扩展、手动 Markdown 编辑器、远程 Git、多人协作、权限模型和生产级评测集。交互日志只追加不清理，备注候选也不会自动补正式来源。
+- v0.5 的事实递归只处理 `raw/index.json` 声明属性的实体级 Claim，不改写页面正文与 frontmatter 的 `attributes/sources`；默认规则抽取器是离线的，LLM 适配器为可选且与规则走同一套确定性校验；`DISPUTE` 只标注冲突，不会自动裁决。
+- v0.6 的策略递归只做单参数邻域自动探索与冻结验证集严格提升，不做在线学习、多参数组合搜索或远程策略分发；验证集规模有限，因此判定偏保守；宪法层文件位于 `.work/policy/`，被篡改会拒绝加载，需要从干净工作区恢复。
+- v0.7 的结构递归是只读派生展示，不把视图写回 wiki、不做新事实抽取或 LLM 摘要，也不自动定时重建；领域与社区规则简单可解释（标签 + 链接/共享来源共现），未引入图数据库或复杂社区发现；`.work/views/` 需显式运行 `npm run structure -- build` 生成。
 
 ## 8. 安全与隐私
 
@@ -404,6 +566,18 @@ npm run reset
 **怎么让扫描按计划自动跑？**
 
 编辑 `.work/state/schedule.json`，把 `"mode": "manual"` 改成 `"mode": "active"`。如果控制台正在运行，它会自动发现配置变化并启动调度；不需要重启。改回 `"manual"` 即停止后续自动扫描。也可以用 `npm run scan -- --tier nightly --trigger manual` 手动执行一次，这种方式始终不创建计时器。
+
+**策略参数在哪里改？能直接编辑 `.work/policy/active.json` 吗？**
+
+建议通过 `npm run policy -- propose --changes '<JSON>'` 生成候选，再 `validate` 与 `accept`，这样会经过宪法边界、冻结验证集严格提升校验、Git 提交和可回滚批次。直接改 active 文件绕过验证不会留下审计与批次；篡改宪法层或验证集会被 checksum 检测并拒绝加载。默认策略参数与 v0.5 硬编码完全一致。
+
+**结构视图会改变 wiki 或查询评测吗？**
+
+不会。`npm run structure -- build` 只写 `.work/views/`（并追加一行 `wiki/log.md` 审计记录），`loadStore` 仍只读 `wiki/*.md`；页面数、24 条查询评测、检测器缺口与 demo 指标不变。视图是只读派生展示，可 `verify` 校验篡改、同输入幂等重建、用 `rollback` 回滚结构批次。
+
+**怎么确认工作区没有被测试意外改动？**
+
+`npm test` 与各命令测试都在系统临时目录复制沙箱并初始化独立 Git，结束时清理临时目录；只有 `npm run demo` 会重置 `.work/`。本轮策略与结构测试只使用临时目录，`.work/` 保持原有干净基线。
 
 **测试结束会不会留下定时任务？**
 

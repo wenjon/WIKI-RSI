@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1650" viewBox="0 0 1920 1650" role="img" aria-labelledby="title desc">
+  <title id="title">LLM Wiki RSI 架构现状（v0.7 三层递归已实现）</title>
+  <desc id="desc">展示事实递归内核、策略递归、结构递归、治理闭环、存储与审计底座的当前架构，以及三条递归链路和不变量。</desc>
+  <defs>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#C17B24"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6D28D9"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/>
+    </marker>
+    <style>
+      .bg { fill:#F3F2ED; }
+      .title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:32px;font-weight:800; }
+      .subtitle { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:16px; }
+      .panel-head { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-blue { fill:#1D4ED8;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-amber { fill:#92400E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-purple { fill:#5B21B6;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-teal { fill:#0F766E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-sub { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12.5px; }
+      .box-title { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-blue { fill:#1D4ED8;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-amber { fill:#92400E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-green { fill:#047857;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-purple { fill:#5B21B6;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-teal { fill:#0F766E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-body { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+      .box-body-sm { fill:#596360;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11px; }
+      .small { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:10.5px; }
+      .pill-text { fill:#FFFFFF;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .legend-text { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px; }
+      .foot { fill:#182526;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:13px;font-weight:700; }
+      .foot-sub { fill:#6B7474;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1920" height="1650" fill="#F3F2ED"/>
+
+  <!-- Header -->
+  <text class="title" x="48" y="58">LLM Wiki RSI 架构现状（v0.7 三层递归已实现）</text>
+  <text class="subtitle" x="48" y="89">事实账本是事实源，策略版本决定系统行为边界，结构视图是只读派生展示；所有写入经门禁、审计与 Git 可回滚</text>
+
+  <rect x="48" y="108" width="244" height="28" rx="14" fill="#0F766E"/>
+  <text class="pill-text" x="170" y="126.5" text-anchor="middle">v0.1–v0.4 治理闭环 · 运行中</text>
+  <rect x="304" y="108" width="224" height="28" rx="14" fill="#2563EB"/>
+  <text class="pill-text" x="416" y="126.5" text-anchor="middle">v0.5 事实递归 · 已实现</text>
+  <rect x="540" y="108" width="224" height="28" rx="14" fill="#C17B24"/>
+  <text class="pill-text" x="652" y="126.5" text-anchor="middle">v0.6 策略递归 · 已实现</text>
+  <rect x="776" y="108" width="224" height="28" rx="14" fill="#6D28D9"/>
+  <text class="pill-text" x="888" y="126.5" text-anchor="middle">v0.7 结构递归 · 已实现</text>
+  <text class="legend-text" x="1868" y="126" text-anchor="end">蓝：事实链路　琥珀：策略链路　紫：结构链路　青：治理与服务　绿：审计与 Git</text>
+
+  <!-- 01 输入与接入层 -->
+  <rect x="48" y="150" width="1824" height="132" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="179">01  输入与接入层</text>
+  <text class="panel-sub" x="68" y="198">只读来源文档、术语表、工程师交互信号、扫描调度与命令行入口</text>
+
+  <rect x="68" y="208" width="432" height="58" rx="9" fill="#FFFFFF" stroke="#C9D3E3" stroke-width="1.3"/>
+  <text class="box-title" x="84" y="228">raw 源文档（只读）</text>
+  <text class="box-body-sm" x="84" y="245">raw/index.json + raw/docs/*.md；versions 含 status / effective</text>
+  <text class="box-body-sm" x="84" y="260">片段带 locator、quote 与 attributes 元数据，供抽取核对</text>
+
+  <rect x="518" y="208" width="432" height="58" rx="9" fill="#FFFFFF" stroke="#C9D3E3" stroke-width="1.3"/>
+  <text class="box-title" x="534" y="228">glossary.json（只读）</text>
+  <text class="box-body-sm" x="534" y="245">实体 id / 标题 / 类型 / 别名 surface_forms</text>
+  <text class="box-body-sm" x="534" y="260">authority 权威等级：official / internal / draft</text>
+
+  <rect x="968" y="208" width="432" height="58" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="984" y="228">工程师 / Agent 交互</text>
+  <text class="box-body-sm" x="984" y="245">query / followup / note 写入 interactions.jsonl</text>
+  <text class="box-body-sm" x="984" y="260">低置信度提问生成实时缺口 gaps-live.json</text>
+
+  <rect x="1418" y="208" width="434" height="58" rx="9" fill="#FFFFFF" stroke="#D9DDD7" stroke-width="1.3"/>
+  <text class="box-title" x="1434" y="228">扫描调度与 CLI / 控制台</text>
+  <text class="box-body-sm" x="1434" y="245">schedule.json：manual / active；incremental / nightly / deep</text>
+  <text class="box-body-sm" x="1434" y="260">ingest / policy / structure CLI；控制台仅 127.0.0.1:8787</text>
+
+  <!-- 02 事实递归内核 v0.5 -->
+  <rect x="48" y="300" width="1824" height="260" rx="12" fill="#F5F8FF" stroke="#93C5FD" stroke-width="1.8"/>
+  <text class="panel-head-blue" x="68" y="329">02  事实递归内核（v0.5 · 已实现）</text>
+  <text class="panel-sub" x="68" y="348">raw → 抽取 → 确定性校验 → 纯函数对账 → Claim 账本 → 页面投影；事实可追溯、可回滚</text>
+
+  <rect x="68" y="362" width="342" height="108" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="84" y="382">① 版本选择与幂等</text>
+  <text class="box-body" x="84" y="401">选 active 且 effective ≤ today 最高版本</text>
+  <text class="box-body" x="84" y="418">SHA-256 与 ingest-state.json 比对</text>
+  <text class="box-body" x="84" y="435">未变化 → skipped，不写文件不提交</text>
+  <text class="box-body" x="84" y="452">未来生效版本不参与当前摄入</text>
+  <line x1="414" y1="416" x2="424" y2="416" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="428" y="362" width="342" height="108" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="444" y="382">② 可插拔抽取器</text>
+  <text class="box-body" x="444" y="401">createExtractor：rule 默认 / llm 可选</text>
+  <text class="box-body" x="444" y="418">精确定位 attributes 子串与 token 行</text>
+  <text class="box-body" x="444" y="435">无 attributes 单实体：解析 key: value</text>
+  <text class="box-body" x="444" y="452">llm 缺 key 明确报错，不打印密钥</text>
+  <line x1="774" y1="416" x2="784" y2="416" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="788" y="362" width="342" height="108" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="804" y="382">③ 确定性校验</text>
+  <text class="box-body" x="804" y="401">实体可解析、key / value 非空</text>
+  <text class="box-body" x="804" y="418">quote 归一化后必须是原文子串</text>
+  <text class="box-body" x="804" y="435">版本 active 且生效；路径限定 raw/</text>
+  <text class="box-body" x="804" y="452">失败 → rejected，不落账不产决策</text>
+  <line x1="1134" y1="416" x2="1144" y2="416" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="1148" y="362" width="342" height="108" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="1164" y="382">④ planClaimOps 纯函数</text>
+  <text class="box-body" x="1164" y="401">ADD / NOOP / COEXIST / UPDATE</text>
+  <text class="box-body" x="1164" y="418">DISPUTE / INVALIDATE 共六类决策</text>
+  <text class="box-body" x="1164" y="435">优先级：权威等级 → 版本号 → 生效日期</text>
+  <text class="box-body" x="1164" y="452">旧 Claim 保留历史，不物理删除</text>
+  <line x1="1494" y1="416" x2="1504" y2="416" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrow-blue)"/>
+
+  <rect x="1508" y="362" width="344" height="108" rx="9" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="1524" y="382">⑤ Claim 账本与页面投影</text>
+  <text class="box-body" x="1524" y="401">claims.json 快照 + decisions.jsonl 追加</text>
+  <text class="box-body" x="1524" y="418">受管 claims 区块替换，缺页生成草稿</text>
+  <text class="box-body" x="1524" y="435">disputed 保留并标注，不替人裁决</text>
+  <text class="box-body" x="1524" y="452">重建索引 / 追加日志，人工正文不动</text>
+
+  <rect x="68" y="484" width="584" height="62" rx="9" fill="#FFFFFF" stroke="#C9D3E3" stroke-width="1.2"/>
+  <text class="box-title" x="84" y="503">事实契约（Claim / Evidence / Decision）</text>
+  <text class="box-body-sm" x="84" y="520">logical_key = entity::key::scope；state、authority、sources + quote_hash</text>
+  <text class="box-body-sm" x="84" y="535">Decision：action / claim_id / previous_claim_id / value / evidence；id 由规范化输入哈希生成</text>
+
+  <rect x="668" y="484" width="584" height="62" rx="9" fill="#FFFFFF" stroke="#A7D7C5" stroke-width="1.2"/>
+  <text class="box-title-green" x="684" y="503">事务写入与 Git 审计闭环</text>
+  <text class="box-body-sm" x="684" y="520">一文档 = 一次 Git commit：claims/* + 受影响页面 + index.md + log.md</text>
+  <text class="box-body-sm" x="684" y="535">批次 batch-&lt;ts&gt;-ingest.json（kind=ingest）；异常按快照恢复，rollbackBatch 用 git revert 回滚</text>
+
+  <rect x="1268" y="484" width="584" height="62" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.2"/>
+  <text class="box-title-amber" x="1284" y="503">查询引用与向后兼容</text>
+  <text class="box-body-sm" x="1284" y="520">query() 结果追加 claims，citation 追加 claim_ids（引用当前/争议 Claim）</text>
+  <text class="box-body-sm" x="1284" y="535">空账本字段为空集合，既有答案与字段不变；dry-run 只返回决策，不写文件不提交</text>
+
+  <!-- 03 策略递归 v0.6 -->
+  <rect x="48" y="578" width="1824" height="282" rx="12" fill="#FFFBF4" stroke="#F0D7B0" stroke-width="1.8"/>
+  <text class="panel-head-amber" x="68" y="607">03  策略递归（v0.6 · 已实现）</text>
+  <text class="panel-sub" x="68" y="626">不可改写宪法层 + 冻结验证集 + 纯函数评估；只有严格提升且无安全违规的候选才进入 active 并留下 Git 批次</text>
+
+  <rect x="68" y="640" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="84" y="660">① 宪法层与安全边界</text>
+  <text class="box-body" x="84" y="679">constitution.json 含不变量与 knob_bounds</text>
+  <text class="box-body" x="84" y="696">canonical checksum，篡改即校验失败</text>
+  <text class="box-body" x="84" y="713">高风险必须人工、门禁失败必须拒绝</text>
+  <text class="box-body" x="84" y="730">禁止危险配置与未知配置项</text>
+  <text class="box-body" x="84" y="747">策略提案不能改写宪法层</text>
+  <line x1="414" y1="699" x2="424" y2="699" stroke="#C17B24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+
+  <rect x="428" y="640" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="444" y="660">② 冻结验证集与基线</text>
+  <text class="box-body" x="444" y="679">validation-set.json：24 查询 + 14 审核用例</text>
+  <text class="box-body" x="444" y="696">canonical checksum，防篡改加载校验</text>
+  <text class="box-body" x="444" y="713">纯函数评估：查询/审核准确率各占 0.5</text>
+  <text class="box-body" x="444" y="730">基线 query 0.9583 / review 1.0</text>
+  <text class="box-body" x="444" y="747">默认综合分 0.9791，零安全违规</text>
+  <line x1="774" y1="699" x2="784" y2="699" stroke="#C17B24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+
+  <rect x="788" y="640" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="804" y="660">③ 候选提案与自动探索</text>
+  <text class="box-body" x="804" y="679">proposePolicy 合并部分变更并去重</text>
+  <text class="box-body" x="804" y="696">policy_id 由父版本 + 配置确定性生成</text>
+  <text class="box-body" x="804" y="713">proposeAutoPolicy 搜索单参数邻域</text>
+  <text class="box-body" x="804" y="730">按综合分 → 改动距离 → 标签序择优</text>
+  <text class="box-body" x="804" y="747">候选落 state/policy-candidates/，不改 Git</text>
+  <line x1="1134" y1="699" x2="1144" y2="699" stroke="#C17B24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+
+  <rect x="1148" y="640" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="1164" y="660">④ 评估与严格提升门禁</text>
+  <text class="box-body" x="1164" y="679">候选综合分必须严格高于当前 active</text>
+  <text class="box-body" x="1164" y="696">准确率不得下降，误答/漏答不得上升</text>
+  <text class="box-body" x="1164" y="713">自动通过与期望不符计为安全违规</text>
+  <text class="box-body" x="1164" y="730">任一安全违规或回退即 rejected</text>
+  <text class="box-body" x="1164" y="747">未通过验证的候选不可接受</text>
+  <line x1="1494" y1="699" x2="1504" y2="699" stroke="#C17B24" stroke-width="1.8" marker-end="url(#arrow-amber)"/>
+
+  <rect x="1508" y="640" width="344" height="118" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="1524" y="660">⑤ 版本、提交与回滚</text>
+  <text class="box-body" x="1524" y="679">accept 写 active.json + versions/&lt;id&gt;.json</text>
+  <text class="box-body" x="1524" y="696">旧版标记 superseded 并记录新版本</text>
+  <text class="box-body" x="1524" y="713">追加 log.md，Git policy(&lt;id&gt;): ...</text>
+  <text class="box-body" x="1524" y="730">批次 kind=policy，记录验证得分与父版</text>
+  <text class="box-body" x="1524" y="747">rollbackBatch 恢复父版本与历史状态</text>
+
+  <rect x="68" y="774" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.2"/>
+  <text class="box-title-amber" x="84" y="793">运行期读取生效策略</text>
+  <text class="box-body-sm" x="84" y="810">loadActivePolicyConfig 注入 query / review / candidates / gates / interactions</text>
+  <text class="box-body-sm" x="84" y="825">默认策略参数与 v0.5 硬编码逐项一致；文件缺失回退默认；高风险始终人工</text>
+
+  <rect x="668" y="774" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.2"/>
+  <text class="box-title-amber" x="684" y="793">信号回流与策略 CLI</text>
+  <text class="box-body-sm" x="684" y="810">collectPolicySignals 汇总审核/交互/评测信号作为提案依据（evidence）</text>
+  <text class="box-body-sm" x="684" y="825">npm run policy -- status|list|propose|validate|accept；--json / --changes / --auto / --candidate</text>
+
+  <rect x="1268" y="774" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.2"/>
+  <text class="box-title-amber" x="1284" y="793">策略层不变量</text>
+  <text class="box-body-sm" x="1284" y="810">只允许调整受控参数，不触碰宪法不变量、安全边界与人工兜底</text>
+  <text class="box-body-sm" x="1284" y="825">不能自由改写页面正文；每次接受都产生 Git 提交与可回滚批次</text>
+
+  <!-- 04 结构递归 v0.7 -->
+  <rect x="48" y="878" width="1824" height="282" rx="12" fill="#F7F3FF" stroke="#C4B5FD" stroke-width="1.8"/>
+  <text class="panel-head-purple" x="68" y="907">04  结构递归（v0.7 · 已实现）</text>
+  <text class="panel-sub" x="68" y="926">从页面、术语表与 Claim 账本确定性派生结构视图到 .work/views/；可重建、可校验、可审计、可回滚，不写回 Wiki</text>
+
+  <rect x="68" y="940" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="84" y="960">① 只读输入与规范化快照</text>
+  <text class="box-body" x="84" y="979">页面 frontmatter / 正文链接 / 别名</text>
+  <text class="box-body" x="84" y="996">glossary 实体与 surface_forms 别名</text>
+  <text class="box-body" x="84" y="1013">Claim 账本全量状态与来源 locator</text>
+  <text class="box-body" x="84" y="1030">stableStringify 规范化输入快照</text>
+  <text class="box-body" x="84" y="1047">source_digest = SHA-256 源摘要</text>
+  <line x1="414" y1="999" x2="424" y2="999" stroke="#6D28D9" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+
+  <rect x="428" y="940" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="444" y="960">② 确定性派生视图</text>
+  <text class="box-body" x="444" y="979">overview / domains（按 tags[0]）</text>
+  <text class="box-body" x="444" y="996">子领域按 tags[1]，缺省归入未分类</text>
+  <text class="box-body" x="444" y="1013">communities：共链 2 + 同源 1，阈值 ≥2</text>
+  <text class="box-body" x="444" y="1030">连通分量排序，编号 community-01...</text>
+  <text class="box-body" x="444" y="1047">synthesis 按实体汇总各状态 Claim</text>
+  <line x1="774" y1="999" x2="784" y2="999" stroke="#6D28D9" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+
+  <rect x="788" y="940" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="804" y="960">③ 受管视图与 manifest</text>
+  <text class="box-body" x="804" y="979">views/manifest.json：version / view_id</text>
+  <text class="box-body" x="804" y="996">inputs 计数、policy_id、files[].sha256</text>
+  <text class="box-body" x="804" y="1013">overview / domains / communities</text>
+  <text class="box-body" x="804" y="1030">synthesis；内容位于受管边界之间</text>
+  <text class="box-body" x="804" y="1047">文件内容不含时间戳，保证确定性</text>
+  <line x1="1134" y1="999" x2="1144" y2="999" stroke="#6D28D9" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+
+  <rect x="1148" y="940" width="342" height="118" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="1164" y="960">④ 幂等、校验与新鲜度</text>
+  <text class="box-body" x="1164" y="979">输入和 view_id 一致且校验通过 → unchanged</text>
+  <text class="box-body" x="1164" y="996">无文件重写、无日志、无提交、无批次</text>
+  <text class="box-body" x="1164" y="1013">检测缺失 / 篡改 / 多余文件 / 路径越界</text>
+  <text class="box-body" x="1164" y="1030">源摘要不一致 → fresh=false 仅提示</text>
+  <text class="box-body" x="1164" y="1047">篡改后重新 build 全量重写修复</text>
+  <line x1="1494" y1="999" x2="1504" y2="999" stroke="#6D28D9" stroke-width="1.8" marker-end="url(#arrow-purple)"/>
+
+  <rect x="1508" y="940" width="344" height="118" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="1524" y="960">⑤ 审计提交、批次与回滚</text>
+  <text class="box-body" x="1524" y="979">有变化：全量重写 + 追加 log 审计行</text>
+  <text class="box-body" x="1524" y="996">Git commit：structure(view-...): ...</text>
+  <text class="box-body" x="1524" y="1013">批次 kind=structure，candidate_ids=[]</text>
+  <text class="box-body" x="1524" y="1030">事件流追加 structure_build</text>
+  <text class="box-body" x="1524" y="1047">回滚恢复上一版；首次回滚删除 views</text>
+
+  <rect x="68" y="1074" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.2"/>
+  <text class="box-title-purple" x="84" y="1093">结构 CLI</text>
+  <text class="box-body-sm" x="84" y="1110">npm run structure -- build|status|verify（缺省 build）；--work / --json / --reviewer</text>
+  <text class="box-body-sm" x="84" y="1125">status 报告存在/新鲜度/输入计数/策略/完整性；verify 失败与未知子命令非零退出</text>
+
+  <rect x="668" y="1074" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.2"/>
+  <text class="box-title-purple" x="684" y="1093">只读边界与基线隔离</text>
+  <text class="box-body-sm" x="684" y="1110">结构视图是派生展示，不新增事实源、不写回 wiki；loadStore 仍只读 wiki/*.md</text>
+  <text class="box-body-sm" x="684" y="1125">显式触发构建；不改变页面数、查询评测、缺口检测与 demo 指标</text>
+
+  <rect x="1268" y="1074" width="584" height="66" rx="9" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.2"/>
+  <text class="box-title-purple" x="1284" y="1093">失败恢复与可追溯</text>
+  <text class="box-body-sm" x="1284" y="1110">写入或提交失败按视图目录与 log 快照恢复，不留半成品</text>
+  <text class="box-body-sm" x="1284" y="1125">manifest 记录 generated_from（pages / claim_ids / 账本更新时间）与 generated_at</text>
+
+  <!-- 05 治理闭环、查询与运行入口 -->
+  <rect x="48" y="1182" width="1824" height="190" rx="12" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.6"/>
+  <text class="panel-head-teal" x="68" y="1211">05  治理闭环、查询与运行入口（v0.1–v0.4 · 运行中）</text>
+  <text class="panel-sub" x="68" y="1230">缺口 → 提案 → 门禁（读策略）→ 三态审核（读策略）→ 回归预检 → 批次提交/回滚；页面始终由人把关</text>
+
+  <rect x="68" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="82" y="1264">检索问答</text>
+  <text class="box-body-sm" x="82" y="1283">BM25 + 别名 + 链接扩展</text>
+  <text class="box-body-sm" x="82" y="1300">覆盖阈值读取生效策略 0.15</text>
+  <text class="box-body-sm" x="82" y="1317">不足返回 coverage_gap</text>
+  <text class="box-body-sm" x="82" y="1334">返回 claims / claim_ids 引用</text>
+  <line x1="306" y1="1299" x2="314" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="326" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="340" y="1264">缺口检测</text>
+  <text class="box-body-sm" x="340" y="1283">6 类确定性检测器</text>
+  <text class="box-body-sm" x="340" y="1300">断链/别名/过期/缺页</text>
+  <text class="box-body-sm" x="340" y="1317">跨页冲突 + 覆盖不足</text>
+  <text class="box-body-sm" x="340" y="1334">交互信号生成实时缺口</text>
+  <line x1="564" y1="1299" x2="572" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="584" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="598" y="1264">候选生成</text>
+  <text class="box-body-sm" x="598" y="1283">7 种白名单 PageOps</text>
+  <text class="box-body-sm" x="598" y="1300">置信度权重 0.45/0.35/0.20</text>
+  <text class="box-body-sm" x="598" y="1317">上限 20/8 与阈值读策略</text>
+  <text class="box-body-sm" x="598" y="1334">只提案，不自由改写正文</text>
+  <line x1="822" y1="1299" x2="830" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="842" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="856" y="1264">确定性门禁</text>
+  <text class="box-body-sm" x="856" y="1283">白名单/结构/来源/版本</text>
+  <text class="box-body-sm" x="856" y="1300">生效日期/保护页/链接</text>
+  <text class="box-body-sm" x="856" y="1317">冲突/别名/限额/备注长度</text>
+  <text class="box-body-sm" x="856" y="1334">限额与备注长度读生效策略</text>
+  <line x1="1080" y1="1299" x2="1088" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="1100" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="1114" y="1264">三态审核</text>
+  <text class="box-body-sm" x="1114" y="1283">approve / reject / modify</text>
+  <text class="box-body-sm" x="1114" y="1300">自动阈值与风险读策略</text>
+  <text class="box-body-sm" x="1114" y="1317">高风险始终人工审核</text>
+  <text class="box-body-sm" x="1114" y="1334">驳回/修改必须给原因</text>
+  <line x1="1338" y1="1299" x2="1346" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="1358" y="1244" width="236" height="110" rx="9" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="1372" y="1264">回归预检</text>
+  <text class="box-body-sm" x="1372" y="1283">临时副本复制真演一遍</text>
+  <text class="box-body-sm" x="1372" y="1300">query_hit_rate / repair_rate</text>
+  <text class="box-body-sm" x="1372" y="1317">指标下降超容差即阻断</text>
+  <text class="box-body-sm" x="1372" y="1334">预检失败不进入入库</text>
+  <line x1="1596" y1="1299" x2="1604" y2="1299" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+
+  <rect x="1616" y="1244" width="238" height="110" rx="9" fill="#FFFFFF" stroke="#A7D7C5" stroke-width="1.3"/>
+  <text class="box-title-green" x="1630" y="1264">批次提交与回滚</text>
+  <text class="box-body-sm" x="1630" y="1283">批次 JSON + 事件流留痕</text>
+  <text class="box-body-sm" x="1630" y="1300">每批 1 个 Git commit</text>
+  <text class="box-body-sm" x="1630" y="1317">统一支持 ingest / policy / structure</text>
+  <text class="box-body-sm" x="1630" y="1334">LIFO 倒序 git revert 回滚</text>
+
+  <!-- 06 存储、审计与隔离底座 -->
+  <rect x="48" y="1390" width="1824" height="170" rx="12" fill="#FCFCF9" stroke="#D9DDD7" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="1419">06  存储、审计与隔离底座（.work 独立 Git 仓库）</text>
+  <text class="panel-sub" x="68" y="1438">运行时写入只发生在 .work/；主仓库零写入；默认 rule 与 demo / 测试不访问外部网络、不打印 API Key</text>
+
+  <rect x="68" y="1452" width="236" height="92" rx="9" fill="#FFFFFF" stroke="#D9DDD7" stroke-width="1.2"/>
+  <text class="box-title" x="82" y="1471">raw/ + glossary.json</text>
+  <text class="box-body-sm" x="82" y="1489">只读来源文档与术语表</text>
+  <text class="box-body-sm" x="82" y="1505">version / effective / authority</text>
+  <text class="box-body-sm" x="82" y="1521">事实抽取、检测、结构输入</text>
+  <text class="small" x="82" y="1536">源数据变化不自动改工作区</text>
+
+  <rect x="326" y="1452" width="236" height="92" rx="9" fill="#FFFFFF" stroke="#D9DDD7" stroke-width="1.2"/>
+  <text class="box-title" x="340" y="1471">wiki/（页面与日志）</text>
+  <text class="box-body-sm" x="340" y="1489">内容页 + index.md + log.md</text>
+  <text class="box-body-sm" x="340" y="1505">claims / structure 受管区块</text>
+  <text class="box-body-sm" x="340" y="1521">loadStore 仍只读 wiki/*.md</text>
+  <text class="small" x="340" y="1536">投影与重建只写受管区域</text>
+
+  <rect x="584" y="1452" width="236" height="92" rx="9" fill="#F5F8FF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="598" y="1471">claims/（v0.5 账本）</text>
+  <text class="box-body-sm" x="598" y="1489">claims.json：Claim 快照</text>
+  <text class="box-body-sm" x="598" y="1505">decisions.jsonl 只追加决策</text>
+  <text class="box-body-sm" x="598" y="1521">ingest-state.json 源哈希</text>
+  <text class="small" x="598" y="1536">旧 Claim 保留历史不物理删除</text>
+
+  <rect x="842" y="1452" width="236" height="92" rx="9" fill="#FFFBF4" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="856" y="1471">policy/（v0.6）</text>
+  <text class="box-body-sm" x="856" y="1489">constitution.json 防篡改</text>
+  <text class="box-body-sm" x="856" y="1505">validation-set.json 冻结集</text>
+  <text class="box-body-sm" x="856" y="1521">active.json + versions/</text>
+  <text class="small" x="856" y="1536">candidates 与 signals 在 state/</text>
+
+  <rect x="1100" y="1452" width="236" height="92" rx="9" fill="#F7F3FF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="1114" y="1471">views/（v0.7）</text>
+  <text class="box-body-sm" x="1114" y="1489">manifest.json + sha256</text>
+  <text class="box-body-sm" x="1114" y="1505">overview / domains/</text>
+  <text class="box-body-sm" x="1114" y="1521">communities + synthesis</text>
+  <text class="small" x="1114" y="1536">派生展示，全量可重建</text>
+
+  <rect x="1358" y="1452" width="236" height="92" rx="9" fill="#FFFFFF" stroke="#D9DDD7" stroke-width="1.2"/>
+  <text class="box-title" x="1372" y="1471">state/ staging/ reviews/</text>
+  <text class="box-body-sm" x="1372" y="1489">candidates + batches + events</text>
+  <text class="box-body-sm" x="1372" y="1505">interactions + gaps-live</text>
+  <text class="box-body-sm" x="1372" y="1521">schedule + reviews 审核记录</text>
+  <text class="small" x="1372" y="1536">候选/批次/事件可脚本化复算</text>
+
+  <rect x="1616" y="1452" width="238" height="92" rx="9" fill="#FFFFFF" stroke="#A7D7C5" stroke-width="1.3"/>
+  <text class="box-title-green" x="1630" y="1471">.git + eval/ + 控制台</text>
+  <text class="box-body-sm" x="1630" y="1489">独立 Git commit / revert</text>
+  <text class="box-body-sm" x="1630" y="1505">24 查询 + 14 冻结真值</text>
+  <text class="box-body-sm" x="1630" y="1521">baseline / final / compare</text>
+  <text class="small" x="1630" y="1536">本机 127.0.0.1:8787 控制台</text>
+
+  <!-- Footer -->
+  <text class="foot" x="48" y="1596">三条递归链路：事实（raw → Claim 账本 → 页面投影）　策略（信号 → 候选 → 冻结验证 → active）　结构（页面 + 术语表 + Claim → 派生视图，只读不回写）</text>
+  <text class="foot-sub" x="48" y="1619">验证基线：9 个测试文件 76 项测试通过 · 14 页 / 24 查询 / 14 冻结缺陷 · demo 14→16 页、命中 20→22 · OpenSpec 8 个变更严格校验通过</text>
+  <text class="foot-sub" x="48" y="1640">说明：所有页面、账本、策略与结构视图写入均隔离在 .work/ 内独立 Git 仓库；主仓库只保存代码、fixtures 与 OpenSpec 设计源。</text>
+</svg>

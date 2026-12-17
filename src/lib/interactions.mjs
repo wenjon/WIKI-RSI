@@ -7,6 +7,7 @@ import { buildSearchIndex, query } from './query.mjs';
 import { readCandidates, appendCandidate } from './candidates.mjs';
 import { gateCandidate } from './gates.mjs';
 import { normalizeKey } from './tokenize.mjs';
+import { loadActivePolicyConfig } from './policy-config.mjs';
 
 export const INTERACTION_TYPES = ['query', 'followup', 'note'];
 
@@ -66,7 +67,7 @@ function queryResultForLog(result) {
   };
 }
 
-function queryGap(interaction, result) {
+function queryGap(interaction, result, threshold = 0.15) {
   const confidence = result.confidence ?? 0;
   const evidence = result.evidence_score ?? 0;
   return {
@@ -87,7 +88,7 @@ function queryGap(interaction, result) {
         kind: 'interaction',
         interaction_id: interaction.interaction_id,
         locator: `interaction:${interaction.interaction_id}`,
-        text: `工程师提问「${interaction.text}」最高证据覆盖 ${(evidence * 100).toFixed(0)}%，低于 15% 阈值`,
+        text: `工程师提问「${interaction.text}」最高证据覆盖 ${(evidence * 100).toFixed(0)}%，低于 ${(threshold * 100).toFixed(0)}% 阈值`,
       },
       ...(result.pages ?? []).slice(0, 3).map((page) => ({
         kind: 'page',
@@ -101,7 +102,7 @@ function queryGap(interaction, result) {
       confidence,
       evidence_score: evidence,
       coverage_reason: result.coverage_reason ?? null,
-      threshold: 0.15,
+      threshold,
       top3: result.top3 ?? [],
     },
     created_at: interaction.at,
@@ -145,6 +146,7 @@ export function recordQueryInteraction(workDir, {
   const glossary = loadGlossary(workDir);
   const index = buildSearchIndex(store);
   const result = query(store, glossary, index, question);
+  const policyConfig = loadActivePolicyConfig(workDir);
   const id = interactionId(workDir, at);
   const interaction = {
     interaction_id: id,
@@ -160,7 +162,7 @@ export function recordQueryInteraction(workDir, {
 
   let gap = null;
   if (result.coverage_gap) {
-    const merged = mergeQueryGap(workDir, queryGap(interaction, interaction.result));
+    const merged = mergeQueryGap(workDir, queryGap(interaction, interaction.result, policyConfig.query.coverage_threshold));
     gap = merged.gap;
     interaction.gap_id = gap.gap_id;
     appendEvent(workDir, {
@@ -277,7 +279,8 @@ export function captureNote(workDir, {
 } = {}) {
   const clean = String(text ?? '').trim();
   if (!clean) throw new Error('备注内容不能为空');
-  if (clean.length < 8) throw new Error('备注内容太短，至少需要 8 个字符');
+  const noteMinLength = loadActivePolicyConfig(workDir).gates.note_min_length;
+  if (clean.length < noteMinLength) throw new Error(`备注内容太短，至少需要 ${noteMinLength} 个字符`);
   const at = nowDate(now);
   const store = loadStore(workDir);
   const glossary = loadGlossary(workDir);
@@ -426,7 +429,8 @@ function describeWhy(gap) {
     const confidence = gap.context?.confidence;
     const evidence = gap.context?.evidence_score;
     if (typeof evidence === 'number' || typeof confidence === 'number') {
-      return `最高证据覆盖 ${pctLike(evidence)}，综合置信度 ${pctLike(confidence)}，低于覆盖阈值 15%。`;
+      const threshold = typeof gap.context?.threshold === 'number' ? gap.context.threshold : 0.15;
+      return `最高证据覆盖 ${pctLike(evidence)}，综合置信度 ${pctLike(confidence)}，低于覆盖阈值 ${pctLike(threshold)}。`;
     }
     const lines = (gap.evidence ?? []).map((item) => item.text).filter(Boolean);
     return lines.length ? lines.slice(0, 2).join('；') : '检索证据不足，冻结查询未命中足够页面。';

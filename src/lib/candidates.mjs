@@ -3,6 +3,7 @@ import path from 'node:path';
 import { tokenize, normalizeKey } from './tokenize.mjs';
 import { authorityWeight } from './glossary.mjs';
 import { writeJson, readJson, todayISO, workPaths } from './state.mjs';
+import { loadActivePolicyConfig } from './policy-config.mjs';
 
 const OPERATIONS = ['ADD_ALIAS', 'REPLACE_LINK', 'UPDATE_SOURCE', 'MARK_STALE', 'ADD_CONFLICT', 'CREATE_PAGE', 'APPEND_SECTION'];
 
@@ -33,7 +34,8 @@ function claimText(candidate) {
   return '';
 }
 
-export function confidenceParts(candidate, gap, store, glossary) {
+export function confidenceParts(candidate, gap, store, glossary, options = {}) {
+  const weights = options.weights ?? loadActivePolicyConfig(store.workDir).confidence.weights;
   const docs = evidenceDocs(gap, store);
   const docObjects = docs.map((id) => glossary.getDoc(id)).filter(Boolean);
   const authority = docObjects.length
@@ -87,7 +89,11 @@ export function confidenceParts(candidate, gap, store, glossary) {
     evidence_score: Number(evidenceScore.toFixed(3)),
     attribution_coverage: Number(attribution.toFixed(3)),
     self_consistency: Number(self.toFixed(3)),
-    confidence: Number((0.45 * evidenceScore + 0.35 * attribution + 0.2 * self).toFixed(3)),
+    confidence: Number((
+      weights.evidence_score * evidenceScore
+      + weights.attribution_coverage * attribution
+      + weights.self_consistency * self
+    ).toFixed(3)),
   };
 }
 
@@ -287,7 +293,10 @@ export function buildCandidate(gap, store, glossary, index) {
 }
 
 export function buildCandidates(gaps, store, glossary, options = {}) {
-  const { maxCandidates = 20, perTypeLimit = 8 } = options;
+  const policyConfig = loadActivePolicyConfig(store.workDir);
+  const maxCandidates = options.maxCandidates ?? policyConfig.candidates.max_candidates;
+  const perTypeLimit = options.perTypeLimit ?? policyConfig.candidates.per_type_limit;
+  const weights = policyConfig.confidence.weights;
   const candidates = [];
   const perType = {};
   for (const gap of gaps) {
@@ -295,7 +304,7 @@ export function buildCandidates(gaps, store, glossary, options = {}) {
     perType[gap.gap_type] = perType[gap.gap_type] ?? 0;
     if (perType[gap.gap_type] >= perTypeLimit) continue;
     const candidate = buildCandidate(gap, store, glossary, candidates.length);
-    const parts = confidenceParts(candidate, gap, store, glossary);
+    const parts = confidenceParts(candidate, gap, store, glossary, { weights });
     perType[gap.gap_type]++;
     candidates.push({ ...candidate, confidence_parts: parts, confidence: parts.confidence });
   }

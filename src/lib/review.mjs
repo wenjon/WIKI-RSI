@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { workPaths, readJson, writeJson } from './state.mjs';
 import { readCandidates, updateCandidate } from './candidates.mjs';
+import { loadActivePolicyConfig } from './policy-config.mjs';
 
 export const REJECT_REASONS = [
   'insufficient_evidence',
@@ -71,7 +72,10 @@ export function recordReview(workDir, candidateId, { verdict, reason = null, rev
  * 演示用自动审核策略（真实人工审核走 UI/CLI）。
  * 规则：门禁失败→驳回；高风险（如无来源新建页）→留待人工；其余且置信度≥阈值→通过。
  */
-export function autoReview(workDir, candidates, { threshold = 0.7, reviewer = 'auto-demo' } = {}) {
+export function autoReview(workDir, candidates, { threshold = undefined, reviewer = 'auto-demo', risks = undefined } = {}) {
+  const policyConfig = loadActivePolicyConfig(workDir);
+  const effectiveThreshold = typeof threshold === 'number' ? threshold : policyConfig.review.auto_threshold;
+  const autoRisks = Array.isArray(risks) ? risks : policyConfig.review.auto_risks;
   const decisions = [];
   for (const candidate of candidates) {
     if (candidate.gate && candidate.gate.passed === false) {
@@ -80,7 +84,7 @@ export function autoReview(workDir, candidates, { threshold = 0.7, reviewer = 'a
       }));
     } else if (candidate.risk === 'high') {
       continue;
-    } else if (candidate.confidence >= threshold) {
+    } else if (autoRisks.includes(candidate.risk) && candidate.confidence >= effectiveThreshold) {
       decisions.push(recordReview(workDir, candidate.candidate_id, {
         verdict: 'approve', reason: null, reviewer,
       }));

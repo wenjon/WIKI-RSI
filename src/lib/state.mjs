@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initRepo, commitAll, gitAvailable } from './git.mjs';
 import { DEFAULT_SCHEDULE } from './schedule-defaults.mjs';
+import { ensurePolicyWorkspace } from './policy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, '..', '..');
@@ -15,8 +16,13 @@ export function workPaths(workDir = DEFAULT_WORK) {
     wiki: path.join(workDir, 'wiki'),
     raw: path.join(workDir, 'raw'),
     rawDocs: path.join(workDir, 'raw', 'docs'),
+    sources: path.join(workDir, 'sources'),
     glossary: path.join(workDir, 'glossary.json'),
     rawIndex: path.join(workDir, 'raw', 'index.json'),
+    claimsDir: path.join(workDir, 'claims'),
+    claimsFile: path.join(workDir, 'claims', 'claims.json'),
+    decisions: path.join(workDir, 'claims', 'decisions.jsonl'),
+    ingestState: path.join(workDir, 'claims', 'ingest-state.json'),
     eval: path.join(workDir, 'eval'),
     defects: path.join(workDir, 'eval', 'defects.json'),
     queries: path.join(workDir, 'eval', 'queries.json'),
@@ -26,6 +32,15 @@ export function workPaths(workDir = DEFAULT_WORK) {
     state: path.join(workDir, 'state'),
     batches: path.join(workDir, 'state', 'batches'),
     policy: path.join(workDir, 'state', 'policy.json'),
+    policyDir: path.join(workDir, 'policy'),
+    policyActiveFile: path.join(workDir, 'policy', 'active.json'),
+    policyVersionsDir: path.join(workDir, 'policy', 'versions'),
+    policyConstitutionFile: path.join(workDir, 'policy', 'constitution.json'),
+    policyValidationFile: path.join(workDir, 'policy', 'validation-set.json'),
+    policyCandidatesDir: path.join(workDir, 'state', 'policy-candidates'),
+    policyEvents: path.join(workDir, 'state', 'policy-events.jsonl'),
+    viewsDir: path.join(workDir, 'views'),
+    viewsManifest: path.join(workDir, 'views', 'manifest.json'),
     schedule: path.join(workDir, 'state', 'schedule.json'),
     scanRuns: path.join(workDir, 'state', 'scan-runs.jsonl'),
     scanLock: path.join(workDir, 'state', 'scan.lock'),
@@ -53,8 +68,11 @@ export function ensureWork(workDir = DEFAULT_WORK, { reset = false } = {}) {
     fs.cpSync(FIXTURES, workDir, { recursive: true });
   }
   const p = workPaths(workDir);
-  for (const dir of [p.staging, p.reviews, p.reports, p.state, p.batches]) ensureDir(dir);
+  for (const dir of [p.staging, p.reviews, p.reports, p.state, p.batches, p.claimsDir]) ensureDir(dir);
   if (!fs.existsSync(p.events)) fs.writeFileSync(p.events, '', 'utf8');
+  if (!fs.existsSync(p.claimsFile)) writeJson(p.claimsFile, { version: 1, updated_at: null, claims: [] });
+  if (!fs.existsSync(p.decisions)) fs.writeFileSync(p.decisions, '', 'utf8');
+  if (!fs.existsSync(p.ingestState)) writeJson(p.ingestState, { version: 1, docs: {} });
   if (!fs.existsSync(p.policy)) {
     writeJson(p.policy, {
       regression: {
@@ -73,6 +91,7 @@ export function ensureWork(workDir = DEFAULT_WORK, { reset = false } = {}) {
   if (!fs.existsSync(p.schedule)) {
     writeJson(p.schedule, { schedule: DEFAULT_SCHEDULE });
   }
+  ensurePolicyWorkspace(workDir);
   if (!fs.existsSync(path.join(p.gitDir))) {
     initRepo(workDir);
     commitAll(workDir, 'fixture: 冻结基线（预埋缺陷）');

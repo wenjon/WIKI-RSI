@@ -1,4 +1,5 @@
 import { OPERATIONS } from './candidates.mjs';
+import { loadActivePolicyConfig } from './policy-config.mjs';
 
 const VERSION_RE = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?$/i;
 
@@ -26,7 +27,9 @@ function pageData(candidate) {
   return candidate.proposed_value?.page ?? null;
 }
 
-export function gateCandidate(candidate, { store, glossary, today = new Date().toISOString().slice(0, 10) }) {
+export function gateCandidate(candidate, { store, glossary, today = new Date().toISOString().slice(0, 10), policyConfig = null }) {
+  const config = policyConfig ?? loadActivePolicyConfig(store.workDir);
+  const noteMinLength = config.gates.note_min_length;
   const checks = [];
 
   checks.push(check('whitelist', OPERATIONS.includes(candidate.operation),
@@ -101,8 +104,8 @@ export function gateCandidate(candidate, { store, glossary, today = new Date().t
     const page = store.get(candidate.page_id);
     const body = String(candidate.proposed_value?.body ?? '').trim();
     const duplicate = Boolean(page && body && page.body.includes(body));
-    checks.push(check('note_content', body.length >= 8,
-      body.length >= 8 ? '备注内容有效' : '备注内容为空或过短'));
+    checks.push(check('note_content', body.length >= noteMinLength,
+      body.length >= noteMinLength ? '备注内容有效' : `备注内容为空或过短（至少 ${noteMinLength} 字符）`));
     checks.push(check('note_duplicate', !duplicate,
       duplicate ? '页面中已存在相同备注' : '备注内容未重复'));
   }
@@ -117,26 +120,29 @@ export function gateCandidate(candidate, { store, glossary, today = new Date().t
   };
 }
 
-export function gateCandidates(candidates, { store, glossary }) {
+export function gateCandidates(candidates, { store, glossary, policyConfig = null, maxPerPage = undefined, maxBatch = undefined } = {}) {
+  const config = policyConfig ?? loadActivePolicyConfig(store.workDir);
+  const perPageLimit = typeof maxPerPage === 'number' ? maxPerPage : config.gates.max_per_page;
+  const batchLimit = typeof maxBatch === 'number' ? maxBatch : config.gates.max_batch;
   const perPage = new Map();
   const results = [];
   let batchCount = 0;
   for (const candidate of candidates) {
     batchCount++;
-    const gate = gateCandidate(candidate, { store, glossary });
+    const gate = gateCandidate(candidate, { store, glossary, policyConfig: config });
     if (gate.passed) {
       const pageKey = candidate.page_id ?? pageData(candidate)?.id ?? '';
       perPage.set(pageKey, (perPage.get(pageKey) ?? 0) + 1);
-      if (perPage.get(pageKey) > 3) {
+      if (perPage.get(pageKey) > perPageLimit) {
         gate.passed = false;
         gate.failed_rules.push('rate');
-        gate.checks.push(check('rate', false, `单页候选超过 3 条: ${pageKey}`));
+        gate.checks.push(check('rate', false, `单页候选超过 ${perPageLimit} 条: ${pageKey}`));
       }
     }
-    if (batchCount > 20) {
+    if (batchCount > batchLimit) {
       gate.passed = false;
       gate.failed_rules.push('rate');
-      gate.checks.push(check('rate', false, '单批候选超过 20 条'));
+      gate.checks.push(check('rate', false, `单批候选超过 ${batchLimit} 条`));
     }
     results.push(gate);
   }

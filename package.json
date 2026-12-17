@@ -1,9 +1,9 @@
 {
   "name": "wiki-rsi",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
-  "description": "LLM Wiki RSI v0.4 - 缺口检测/候选审核/回归门禁、交互捕获与实时缺口报告",
+  "description": "LLM Wiki RSI v0.7 - 三层递归：事实账本、策略验证与派生结构视图",
   "engines": {
     "node": ">=20"
   },
@@ -19,6 +19,9 @@
     "rollback": "node src/commands/rollback.mjs",
     "scan": "node src/commands/scan.mjs",
     "schedule:plan": "node src/commands/schedule-plan.mjs",
-    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs"
+    "ingest": "node src/commands/ingest.mjs",
+    "policy": "node src/commands/policy.mjs",
+    "structure": "node src/commands/structure.mjs",
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs"
   }
 }

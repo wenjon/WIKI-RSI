@@ -4,6 +4,8 @@ import { Bm25Index } from './bm25.mjs';
 import { tokenize, uniqueTokens, normalizeKey } from './tokenize.mjs';
 import { getSection } from './frontmatter.mjs';
 import { workPaths } from './state.mjs';
+import { loadClaims } from './claims.mjs';
+import { loadActivePolicyConfig } from './policy-config.mjs';
 
 export function buildSearchIndex(store) {
   const index = new Bm25Index();
@@ -78,16 +80,44 @@ function extractAnswer(page, queryTokens) {
   return { answer: `${picked.join('；')}。`, sentences: picked };
 }
 
+function ledgerClaimsFor(store) {
+  try {
+    return loadClaims(store.workDir).claims ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function claimSummary(claim) {
+  return {
+    claim_id: claim.claim_id,
+    key: claim.key,
+    value: claim.value,
+    scope: claim.scope,
+    state: claim.state,
+    sources: (claim.sources ?? []).map((s) => ({
+      doc_id: s.doc_id,
+      version: s.version,
+      locator: s.locator,
+      effective: s.effective,
+    })),
+  };
+}
+
 /**
  * 查询：向量无关的混合检索（BM25 + 别名精确命中 + 链接扩展 + 索引路由）。
  */
 export function query(store, glossary, searchIndex, question, options = {}) {
   const { k = 3 } = options;
+  const policyConfig = options.policyConfig ?? loadActivePolicyConfig(store.workDir);
+  const coverageThreshold = typeof options.coverageThreshold === 'number'
+    ? options.coverageThreshold
+    : policyConfig.query.coverage_threshold;
   const queryTokens = tokenize(question);
   const trace = { index_route: [], expanded: [], alias_boost: [] };
   if (!queryTokens.length) {
     return {
-      query: question, answer: '问题中没有可检索的关键词。', citations: [],
+      query: question, answer: '问题中没有可检索的关键词。', citations: [], claims: [],
       pages: [], confidence: 0, coverage_gap: true, coverage_reason: 'empty_query', trace,
     };
   }
@@ -139,8 +169,8 @@ export function query(store, glossary, searchIndex, question, options = {}) {
 
   const top = pages[0] ?? null;
   const evidenceScore = top?.evidence_score ?? 0;
-  // 0.15 为 v0.1 标定阈值：沙箱内 20 条可答查询均高于此值，4 条缺失页面查询均低于此值。
-  const coverageGap = !top || evidenceScore < 0.15;
+  // 默认 0.15 为 v0.1 标定阈值，现由版本化策略包提供并受宪法边界约束。
+  const coverageGap = !top || evidenceScore < coverageThreshold;
 
   if (coverageGap) {
     return {
@@ -149,6 +179,7 @@ export function query(store, glossary, searchIndex, question, options = {}) {
         ? `当前知识库没有足够证据回答该问题（最高证据覆盖 ${(evidenceScore * 100).toFixed(0)}%）。`
         : '当前知识库没有相关页面。',
       citations: [],
+      claims: [],
       pages: pages.slice(0, k),
       confidence: Number((evidenceScore * 0.7).toFixed(3)),
       evidence_score: Number(evidenceScore.toFixed(3)),
@@ -161,11 +192,14 @@ export function query(store, glossary, searchIndex, question, options = {}) {
   const topPage = store.get(top.id);
   const { answer, sentences } = extractAnswer(topPage, queryTokens);
   const sourceDocs = [...new Set(topPage.sources.map((s) => s.doc_id))];
+  const ledgerClaims = ledgerClaimsFor(store)
+    .filter((c) => c.entity === topPage.id && (c.state === 'active' || c.state === 'disputed'));
   const citation = {
     page_id: top.id,
     page_title: topPage.title,
     section: '核心结论/证据与适用条件',
     source_doc_ids: sourceDocs,
+    claim_ids: ledgerClaims.map((c) => c.claim_id),
   };
   const citations = sourceDocs.length ? [citation] : [{ ...citation, source_doc_ids: [] }];
 
@@ -182,6 +216,7 @@ export function query(store, glossary, searchIndex, question, options = {}) {
     query: question,
     answer,
     citations,
+    claims: ledgerClaims.map(claimSummary),
     pages: pages.slice(0, k),
     confidence: Number(confidence.toFixed(3)),
     evidence_score: Number(evidenceScore.toFixed(3)),

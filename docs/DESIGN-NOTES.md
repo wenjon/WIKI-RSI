@@ -1,6 +1,6 @@
-# Wiki RSI v0.1 / v0.2 / v0.3 / v0.4 设计速读
+# Wiki RSI v0.1 / v0.2 / v0.3 / v0.4 / v0.5 / v0.6 / v0.7 设计速读
 
-> 完整设计在 [OpenSpec v0.1 变更](../openspec/changes/wiki-rsi-v0-1/design.md)、[v0.2 回归预检变更](../openspec/changes/wiki-rsi-v0-2-regression-gate/design.md)、[v0.3 扫描计划变更](../openspec/changes/wiki-rsi-v0-3-scan-schedule/design.md) 与 [v0.4 交互捕获变更](../openspec/changes/wiki-rsi-v0-4-interaction-capture/design.md)。这份文档用大白话解释系统怎么运转、每个关键数字怎么来的、为什么这样取舍。
+> 完整设计在 [OpenSpec v0.1 变更](../openspec/changes/wiki-rsi-v0-1/design.md)、[v0.2 回归预检变更](../openspec/changes/wiki-rsi-v0-2-regression-gate/design.md)、[v0.3 扫描计划变更](../openspec/changes/wiki-rsi-v0-3-scan-schedule/design.md)、[v0.4 交互捕获变更](../openspec/changes/wiki-rsi-v0-4-interaction-capture/design.md) 与 [v0.5 事实递归变更](../openspec/changes/wiki-rsi-v0-5-fact-recursion/design.md)。这份文档用大白话解释系统怎么运转、每个关键数字怎么来的、为什么这样取舍。
 
 ## 1. 一句话架构
 
@@ -205,9 +205,48 @@ confidence = 0.45 × evidence_score
 
 边界：交互日志只追加、没有归档/清理策略；重复提问永久累计，没有时间衰减窗口；备注候选不自动补正式来源；没有外部聊天渠道、语音转写、多用户或权限模型。P0-4 的“根据缺口自动扩查询集”留到后续版本。
 
-## 13. v0.1/v0.2/v0.3/v0.4 的取舍与已知问题
+## 13. 事实递归（v0.5）
 
-**做了**：确定性检测、结构化提案、按操作组合的确定性门禁、三态审核、批次 Git、回滚、评测、四视图治理控制台、回归预检、默认手动的扫描计划与执行记录、交互日志、实时缺口、备注候选与缺口报告、46 个测试。
+为什么要把事实从页面里拆出来？页面适合人读，但不适合当唯一事实源：同一个属性散落在多个页面、改一处漏一处，历史结论被覆盖后不可追溯，冲突只能靠跨页检测事后发现。v0.5 让**事实独立于页面**：Claim/Evidence/Decision 账本放在 `.work/claims/`，页面和索引退化为账本的派生视图，后续的策略递归与结构递归都以账本为输入。
+
+- **三份文件。** `claims.json` 是 Claim 快照（`claim_id`、`logical_key(entity::key::scope)`、`value`、`state`、`authority`、`valid_from/to`、`sources[{doc_id,version,effective,locator,quote,quote_hash}]`、`supersedes/superseded_by`、`disputed_with/disputed_by` 等）；`decisions.jsonl` 只追加决策；`ingest-state.json` 记录每篇源文档的 SHA-256、已选版本、产生或触及的 claim/decision id。三者位于内部 Git 仓库内，随摄入提交与回滚一起变化。
+- **先选版本再抽取。** 只选 `status=active` 且 `effective ≤ today` 的最高版本（`thermal-safety-002` 会选 v2.1 而不是 2027 年才生效的 v2.2）；源文件 SHA-256 与 `ingest-state.json` 相同直接 `skipped/unchanged`，不写文件不提交 Git；废止文档没有可用版本时跳过并给出原因。
+- **抽取器可插拔、校验同一套。** `createExtractor(mode, options)` 返回 `{name, mode, available, extract(context)}`。默认 `rule` 离线读取 `raw/index.json` 的 `attributes`，在原文中按归一化精确子串优先、行级 token 覆盖率（≥0.5）回退定位证据行，输出 `quote/locator/line/match`；无 `attributes` 且单实体提及的文档解析 `key: value` / `key：value` 行；无实体文档返回空 claims 和警告。`llm` 适配器调用 OpenAI 兼容 `/chat/completions`（环境变量 `OPENAI_API_KEY`，可选 `OPENAI_BASE_URL`、`WIKI_LLM_MODEL`），严格 JSON 解析；显式选择 `llm` 但缺少密钥时直接报错，不静默降级。抽取结果必须通过确定性校验：实体可解析到 glossary 或现有页面、key/value 非空、`evidence.quote` 归一化后是原文子串、来源版本 active 且已生效、源路径位于 `raw/` 内；失败条目进入 `rejected`，不落账。
+- **六类确定性决策（纯函数 `planClaimOps`）。** 同一 `logical_key` 有 active Claim 时：值归一化后相同 → `NOOP`（合并来源，不新建 Claim）；值不同且新来源按“权威等级 → 版本号 → 生效日期”严格更优 → `UPDATE`（旧 Claim 置 `superseded` 并写 `valid_to/superseded_by`，新 Claim 记录 `supersedes`）；否则 → `DISPUTE`（新 Claim 为 `disputed` 并记录 `disputed_with`，旧 Claim 保持 `active` 并记录 `disputed_by`，不静默覆盖）。没有 active Claim 时：同 entity/key 存在其他 scope → `COEXIST`；否则 → `ADD`。此外，active Claim 的全部来源版本在来源索引中已废止且本次文档未覆盖其逻辑键 → `INVALIDATE`。`claim_id` 与 `decision_id` 由规范化输入哈希得到，相同输入产生相同 id。
+- **页面是投影，不是事实源。** 受管区块插在 `## 变更记录` 之前：`## 事实清单（自动生成）` 包裹在 `<!-- claims:begin -->` 与 `<!-- claims:end -->` 之间；重复投影只替换标记之间的内容，正文与 frontmatter 的 `attributes/sources` 保留原样（已有页面只重写正文并同步 `updated_at`）。`disputed` Claim 与 active Claim 同列并标注冲突对象；缺页实体按 glossary 标题/类型生成 `status: draft` 草稿页；投影后重建 `wiki/index.md` 并追加 `wiki/log.md`。
+- **一个文档一个批次。** 正式摄入在一次提交里写入 `claims/*`、受影响页面、`index.md` 与 `log.md`，生成 `state/batches/batch-<ts>-ingest.json`（`kind: "ingest"`、`candidate_ids: []`、`doc_id`、`decision_ids`、`changed_pages`、`commit`）并追加 `ingest` 事件；写入异常时按快照恢复受影响文件。批次复用现有 `rollbackBatch`，`git revert` 同时撤销账本、决策、源状态、页面与日志。`--dry-run` 只返回将产生的决策，不写文件、不提交。
+- **查询兼容。** `query()` 在有账本时于结果追加 `claims`、在 citation 追加 `claim_ids`；账本为空或无账本时返回空集合，答案抽取、其他字段与 24 条查询评测口径不变；未运行 ingest 的工作区 `npm run demo` 指标保持 14→16 页、22/24 命中、2 条 pending。
+
+边界：只处理 `raw/index.json` 声明的实体属性级 Claim，不改写页面正文，不改 frontmatter 的 `attributes/sources`；`DISPUTE` 只标注不裁决；`rule` 抽取器依赖索引元数据或简单 `key: value` 行，不解析复杂表格/嵌套语义；`llm` 适配器只是可选路径，未配置密钥时明确失败，测试用注入的 `fetchImpl` 验证协议与校验而不访问网络。
+
+## 14. 策略递归（v0.6）
+
+为什么要有策略层？v0.5 让事实可以增量维护，但影响治理行为的参数——查询覆盖阈值、自动审核阈值与风险范围、置信度权重、候选与门禁限额——仍硬编码在代码里。直接改数值或改代码没有验证基线、没有审计、没有回滚路径，也无法把审核积压、交互缺口、账本状态与评测结果变成可验证的改进。v0.6 把参数收敛成**版本化策略包**，并用宪法层和冻结验证集约束递归本身。
+
+- **策略工作区。** `.work/policy/` 保存宪法层 `constitution.json`、冻结验证集 `validation-set.json`、生效策略 `active.json` 与版本快照 `versions/<policy_id>.json`；候选策略在 `.work/state/policy-candidates/`，事件追加到 `.work/state/policy-events.jsonl`。`ensureWork` 为新工作区初始化或为旧工作区补建；`policy-config.mjs` 的 `loadActivePolicyConfig` 缺失时回退默认配置。默认策略各项数值与 v0.5 硬编码完全一致，所以不升级策略时行为不变。
+- **宪法层不可改写。** `constitution-v1` 包含不变量（冻结真值不可改写、PageOps 白名单、保护页/门禁/回归/Git 审计、离线默认、高风险必须人工、拒绝门禁失败候选、策略变更必须验证与严格提升等）与参数边界 `knob_bounds`，checksum 为 `sha256(canonicalJson({invariants, bounds}))`。篡改宪法或提交越界配置（例如把 `high` 加入 `auto_risks`、关闭 `reject_gate_failed`、查询阈值低于 0.05、置信度权重和不为 1、未知配置项）都会被拦截；提案与接受阶段都不能绕过。
+- **冻结验证集与纯函数评估。** 验证集由现有 `eval/queries.json` 与当前 store/query 计算 24 条查询用例，并内置 14 条审核边界用例（低/中/高风险、置信度边界、门禁失败与 approve/manual/reject 期望标签），带 canonical checksum；被篡改时加载、验证与接受全部失败且不写 Git 批次。`evaluatePolicyOnValidationSet` 输出查询/审核指标与综合分 `0.5*query_accuracy + 0.5*review_accuracy`；默认策略基线为 `query_accuracy=0.9583`、`review_accuracy=1`、`safety_violations=0`、`score=0.9791`。
+- **严格提升门禁。** 候选综合分必须严格高于当前生效策略，且准确率类指标不下降、误答/漏答/安全违规不上升；任何自动通过但期望非 `approve` 的审核用例计为安全违规并拒绝。默认策略在验证集上已无严格提升空间，自动探索返回 `proposed=null` 而不是制造变更；历史落后策略（如查询阈值 0.25）可被 `propose --auto` 找到 0.15 的严格提升候选。候选在单参数邻域内探索查询阈值、审核阈值与风险范围，按综合分降序、配置改动距离升序、标签字典序选择。`collectPolicySignals` 聚合 review/interaction/candidate/claim/batch 摘要作为提案证据。
+- **生命周期与回滚。** `proposePolicy` 只写候选文件，不改 Git；`validatePolicyCandidate` 产出 `validated` 或 `rejected` 与比较结果；`acceptPolicy` 校验候选已验证、父版本仍为 active 且验证集 checksum 匹配，然后写 active 与新版本快照、旧版本标记 `superseded`、追加 `wiki/log.md`、一次 `policy(...)` Git 提交、`kind:"policy"` 批次与 `policy_accept` 事件。`rollbackBatch` 直接复用：`git revert` 恢复 active/旧版本并移除新版本，日志冲突按现有逻辑处理，测试验证回滚后 `wiki/log.md` 无未提交残留。
+- **运行期接入。** 查询覆盖阈值、自动审核阈值与风险范围、候选置信度权重与上限、门禁限额与备注最小长度、交互查询缺口阈值与备注最小长度均读取生效策略；高风险候选无论策略如何始终人工；旧工作区或缺策略文件时等同默认值。
+
+边界：自动探索只做单参数邻域，不做在线学习、多参数组合搜索或远程策略分发；验证集规模有限，判定偏保守；策略包与宪法位于运行时 `.work/policy/`，宪法被篡改会拒绝加载；手动直接编辑 active 文件不会留下验证与批次审计，推荐 CLI/API 流程。
+
+## 15. 结构递归（v0.7）
+
+为什么要有结构层？账本与策略解决“事实怎么维护”和“治理参数怎么演进”，但工程师仍需要从整体看清知识库：有哪些领域、页面怎样聚类、事实处于什么状态。手工维护 overview/综述页会制造第二事实源，容易与页面和账本漂移，也难以审计与回滚。v0.7 只做**派生结构视图**：从页面、术语表与 Claim 账本确定性渲染，放在 `.work/views/`，不发明新事实、不写回 wiki。
+
+- **视图内容。** `views/manifest.json` 记录 `structure_version`、`view_id`（`view-` + 源摘要哈希前缀）、`source_digest`、`policy_id`、`inputs`（页面/领域/社区/Claim 数与状态分布/实体数/来源数）、`files[{path,kind,sha256}]`、`generated_from`（页面 ids、claim ids、账本更新时间）与 `generated_at`。生成 `overview.md`（摘要与导航）、`domains/<domain>.md`（按一级标签分领域、按二级标签分子领域，列页面、解析后的链接与映射到的相关 Claim）、`communities.md`（页面链接权重 2、共享来源文档每篇 +1，保留权重 ≥ 2 的边取连通分量，按大小与页面 id 确定性编号）与 `synthesis.md`（按实体分组列出所有状态 Claim、值、来源 locator/引文、disputed/invalidated/superseded 说明与结构缺口提示；空账本明确说明）。
+- **受管边界与确定性。** 每个 Markdown 视图以 `<!-- structure:managed:begin ... -->` 开头、以 `<!-- structure:managed:end -->` 结束，整文件由派生器管理；文件内容不含时间戳，`source_digest` 由规范化输入快照（页面字段、链接、Claim 全量状态与来源、实体元数据）经稳定序列化后哈希得到，同输入重建逐字节一致。
+- **完整性与幂等。** `verifyStructureViews` 校验 manifest、文件存在性、sha256、清单外多余文件与路径安全，并比较当前输入摘要给出 `fresh`；被篡改时 `ok=false` 并列出问题，`build` 会检测到完整性失败并重建修复；源变化未重建时 `fresh=false` 提示过期。相同版本/摘要/视图 id 且完整时再次 `build` 返回 `changed=false/status=unchanged`，不重写文件、不追加日志、不新增 Git 提交或批次。
+- **生命周期与回滚。** 有变化时全量重写 `views/`、追加 `wiki/log.md`（含 view_id、输入计数、源摘要与批次号）、一次 `structure(view-...): ...` Git 提交、写 `kind:"structure"` 批次（`candidate_ids: []`、`changed_pages: []`、`view_id`、`source_digest`、`files`、`commit`）与 `structure_build` 事件；写入异常时恢复视图目录与日志快照。复用 `rollbackBatch`：回滚最近一次结构构建恢复上一版 manifest 与文件，回滚首次构建删除 views；回滚后 `wiki/log.md` 无未提交残留。
+- **隔离与 CLI。** `loadStore` 仍只读 `wiki/*.md`，`views/` 不进入索引、查询、检测器与评测；构建前后 14 个内容页、24 条查询 results/totals 与缺口集合不变；`ensureWork` 不自动生成视图。CLI `npm run structure -- build|status|verify`（缺省 `build`）支持 `--work`、`--json`、`--reviewer`，未知子命令与校验失败返回非零中文错误。
+
+边界：结构视图是只读派生展示，不写回 wiki、不做新事实抽取或 LLM 摘要；领域与社区规则简单可解释，没有引入图数据库或复杂社区发现；不自动定时重建，需要显式命令；Claim 与页面映射不完整时在综合视图列出结构缺口提示而不隐藏。
+
+## 16. v0.1–v0.7 的取舍与已知问题
+
+**做了**：确定性检测、结构化提案、按操作组合的确定性门禁、三态审核、批次 Git、回滚、评测、四视图治理控制台、回归预检、默认手动的扫描计划与执行记录、交互日志、实时缺口、备注候选与缺口报告、v0.5 事实账本/可插拔抽取器/确定性对账/受管区块投影/摄入批次回滚、v0.6 宪法层/冻结验证集/严格提升策略生命周期与运行期接入、v0.7 派生结构视图/完整性校验/幂等重建/批次回滚、76 个测试。
 
 **没做/刻意不做**：
 
@@ -218,12 +257,14 @@ confidence = 0.45 × evidence_score
 - 默认不接真实 LLM 深度检查；`weekly` 任务默认关闭，LLM 未配置时明确跳过。
 - 不做交互归档/清理、反馈自适应扩查询集、外部聊天渠道、备注来源自动补全、多用户权限。
 - 不做增量索引（14 页规模用全量重建更简单）。
-- 自动通过策略是演示值，不是生产策略。
+- 不做策略在线学习、多参数组合搜索、远程策略分发或外部 LLM 调参；策略自动探索只覆盖单参数邻域并依赖冻结验证集严格提升。
+- 不做结构视图写回 wiki、LLM 综述、图数据库或自动定时重建；结构层只做确定性派生展示。
+- 自动通过策略是演示值，不是生产策略；高风险候选始终必须人工。
 - UI 无 CSRF/鉴权，仅供本机使用。
 
 **已知误报**：未来版本提醒 1 条；设计上保留，用来展示门禁价值。
 
-## 14. 如何验证
+## 17. 如何验证
 
 ```bash
 npm test
@@ -231,18 +272,32 @@ npm run demo
 npm run serve     # http://127.0.0.1:8787
 npm run schedule:plan
 npm run scan -- --tier nightly --trigger manual
+npm run ingest -- --doc coolant-spec-v2 --dry-run
+npm run ingest -- --doc coolant-spec-v2
+npm run ingest -- --all
+npm run policy -- status
+npm run policy -- propose --auto
+npm run structure -- build
+npm run structure -- status
+npm run structure -- verify
 openspec validate wiki-rsi-v0-1 --strict
 openspec validate wiki-rsi-v0-2-regression-gate --strict
 openspec validate wiki-rsi-v0-3-scan-schedule --strict
 openspec validate wiki-rsi-v0-4-interaction-capture --strict
+openspec validate wiki-rsi-v0-5-fact-recursion --strict
+openspec validate wiki-rsi-v0-6-policy-recursion --strict
+openspec validate wiki-rsi-v0-7-structure-recursion --strict
 openspec validate --all --strict
 ```
 
-测试覆盖：frontmatter 往返、中文分词、BM25、14 页加载与 2 条断链、24 条查询基线、15 条缺口与 14 条真值匹配、候选/门禁/三态审核、应用 16 页、连续两批回滚与重新应用、回归判定/阻断/放行、BOM 策略与缺基线策略、HTTP 控制台 API 与报告自动刷新、默认手动/计划纯函数/扫描锁/预算/增量/热加载/CLI，以及交互日志、低置信度缺口去重、追问上下文、备注候选、`APPEND_SECTION` 应用和交互 HTTP 闭环。
+测试覆盖：frontmatter 往返、中文分词、BM25、14 页加载与 2 条断链、24 条查询基线、15 条缺口与 14 条真值匹配、候选/门禁/三态审核、应用 16 页、连续两批回滚与重新应用、回归判定/阻断/放行、BOM 策略与缺基线策略、HTTP 控制台 API 与报告自动刷新、默认手动/计划纯函数/扫描锁/预算/增量/热加载/CLI、交互日志、低置信度缺口去重、追问上下文、备注候选、`APPEND_SECTION` 应用和交互 HTTP 闭环，v0.5 的账本初始化与旧工作区补建、rule/llm 抽取与无元数据回退、哈希幂等与未来版本过滤、六类决策与三级优先级、伪造引文/未知实体/路径越界拒绝、dry-run、受管区块人工正文与 frontmatter 保护、缺页草稿页、摄入批次回滚、查询 claim 引用与 CLI 参数校验，以及 v0.6 的宪法层初始化/篡改拦截/越界配置拒绝、冻结验证集校验和与默认基线评估、严格提升与安全违规拒绝、策略生命周期与 Git 批次回滚、自动探索保守选择、验证集篡改阻断、运行期查询/审核/门禁/备注阈值生效与高风险强制人工、策略 CLI；v0.7 的空账本结构构建、摄入后 Claim 与争议/失效状态展示、领域与社区确定性、受管边界、幂等重建、篡改校验与修复、结构批次回滚、CLI，以及构建不改变 wiki 页面与查询/检测基线的隔离断言。
 
-## 15. 后续版本建议
+## 18. 后续版本建议
 
 1. **v0.2 已完成**：回归预检、策略外置、阻断审计。
 2. **v0.3 已完成**：默认手动的扫描计划、热加载、锁、运行记录、预算截断。
 3. **v0.4 已完成**：交互日志、低置信度实时缺口、备注候选与 `APPEND_SECTION`、缺口报告和“缺口与交互”视图。
-4. **下一步**：真实 Markdown 目录接入 + 增量索引；审核理由统计反哺规则；基于缺口扩展查询集；并发锁与批次幂等；受控 LLM 深度检查（独立类型、强制人工、逐句引用）；多人审核、权限、审计导出。
+4. **v0.5 已完成**：Claim/Evidence/Decision 账本、rule/llm 可插拔抽取器、确定性对账、受管区块投影、摄入批次提交与回滚。
+5. **v0.6 已完成**：版本化策略包、不可改写宪法层、冻结验证集与严格提升门禁、策略生命周期复用 Git 批次回滚、运行期读取生效策略。
+6. **v0.7 已完成**：从页面/术语表/Claim 账本确定性派生 overview/领域/社区/综合视图到 `.work/views/`，manifest 校验、受管边界、幂等重建、批次回滚与 CLI。
+7. **下一步**：真实 Markdown 目录接入 + 增量索引、并发锁与批次幂等、多人审核与权限模型、审计导出、策略验证集冻结/开发集拆分、控制台只读结构视图与策略版本对比。
