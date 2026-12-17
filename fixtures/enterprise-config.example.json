@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "name": "企业 IMA 核心知识库",
+      "type": "ima",
+      "knowledge_base_id": "ima_kb_example",
+      "authority": "official",
+      "enabled": true
+    },
+    {
+      "name": "在线发布规范文档",
+      "type": "url",
+      "url": "https://example.internal/docs/release-policy.md",
+      "title": "产品发布与参数规范",
+      "authority": "official",
+      "enabled": true
+    },
+    {
+      "name": "本地团队文档目录",
+      "type": "local",
+      "path": "./docs",
+      "extensions": [".md"],
+      "authority": "internal",
+      "enabled": false
+    }
+  ]
+}

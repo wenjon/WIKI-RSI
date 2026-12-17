@@ -1,11 +1,11 @@
 {
   "name": "wiki-rsi",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "LLM Wiki RSI v0.7 - 三层递归：事实账本、策略验证与派生结构视图",
+  "description": "LLM Wiki RSI v0.8 - 企业级自维护与外接指引驱动的自递归知识库智能体",
   "engines": {
-    "node": ">=20"
+    "node": ">=18"
   },
   "scripts": {
     "demo": "node src/commands/demo.mjs",
@@ -22,6 +22,9 @@
     "ingest": "node src/commands/ingest.mjs",
     "policy": "node src/commands/policy.mjs",
     "structure": "node src/commands/structure.mjs",
-    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs"
+    "sync": "node src/commands/sync.mjs",
+    "guideline": "node src/commands/guideline.mjs",
+    "agent": "node src/commands/agent.mjs",
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs"
   }
 }

@@ -19,6 +19,10 @@ import { createScheduler } from '../lib/scheduler.mjs';
 import { loadSchedule, planSchedule } from '../lib/schedule.mjs';
 import { readScanRuns, runScan } from '../lib/scanner.mjs';
 import { buildGapReport, readInteractions, readLiveGaps, recordInteraction } from '../lib/interactions.mjs';
+import { syncExternalSources } from '../lib/connectors.mjs';
+import { applyOnlineGuideline, loadEffectiveEnterprisePolicy } from '../lib/guideline-policy.mjs';
+import { agentQuery } from '../lib/agent-query.mjs';
+import { runEnterpriseAgentLoop, readAgentRuns } from '../lib/agent-loop.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(HERE, '..', 'ui');
@@ -167,6 +171,8 @@ function buildState() {
     live_gaps: liveGaps,
     gap_report: gapReport,
     eval_latest: readJson(path.join(p.state, 'eval-latest.json'), null),
+    enterprise_policy: loadEffectiveEnterprisePolicy(workDir),
+    agent_runs: readAgentRuns(workDir).slice(-10).reverse(),
   };
 }
 
@@ -222,10 +228,70 @@ function buildCandidateDiff(workDir, candidate) {
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/health') {
-    return sendJson(res, 200, { ok: true, head: head(workDir), work_dir: workDir, port });
+    return sendJson(res, 200, { ok: true, version: '0.8.0', head: head(workDir), work_dir: workDir, port });
   }
   if (req.method === 'GET' && route === '/api/state') {
     return sendJson(res, 200, buildState());
+  }
+  if (req.method === 'GET' && route === '/api/agent/status') {
+    return sendJson(res, 200, {
+      policy: loadEffectiveEnterprisePolicy(workDir),
+      runs: readAgentRuns(workDir).slice(-20).reverse(),
+    });
+  }
+  if (req.method === 'POST' && route === '/api/agent/run') {
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const record = await runEnterpriseAgentLoop(workDir, {
+        cycles: body.cycles ?? null,
+        sources: Array.isArray(body.sources) ? body.sources : null,
+        guideline: body.guideline ?? null,
+        extractor: body.extractor ?? 'rule',
+        useLlm: body.use_llm === true,
+        dryRun: body.dry_run === true,
+      });
+      return sendJson(res, 200, { ok: true, record });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/sync') {
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = await syncExternalSources(workDir, {
+        sources: Array.isArray(body.sources) ? body.sources : null,
+        dryRun: body.dry_run === true,
+      });
+      return sendJson(res, 200, { ok: true, result });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/guideline/apply') {
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = await applyOnlineGuideline(workDir, {
+        url: body.url ?? null,
+        file: body.file ?? null,
+        text: body.text ?? null,
+        useLlm: body.use_llm === true,
+        dryRun: body.dry_run === true,
+        author: body.author ?? 'ui:guideline',
+      });
+      return sendJson(res, 200, { ok: true, result });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/query/agent') {
+    const question = (url.searchParams.get('q') ?? '').trim();
+    if (!question) return sendJson(res, 400, { error: '缺少查询参数 q' });
+    const useLlm = url.searchParams.get('llm') !== '0';
+    const result = await agentQuery(workDir, question, { useLlm });
+    return sendJson(res, 200, result);
   }
   if (req.method === 'GET' && route === '/api/candidate-diff') {
     const id = (url.searchParams.get('id') ?? '').trim();
@@ -395,7 +461,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Wiki RSI 治理控制台已启动：http://${host}:${port}`);
+  console.log(`Wiki RSI v0.8 治理控制台已启动：http://${host}:${port}`);
   console.log(`工作区：${workDir}（HEAD ${head(workDir) ?? '无'}）`);
   console.log(`扫描调度：${scheduler.status().mode === 'active' ? '已激活（持续调度）' : '手动模式（不自动运行）'}`);
   console.log('仅监听本机回环地址，不对外网开放。按 Ctrl+C 停止。');
