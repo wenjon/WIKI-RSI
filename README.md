@@ -511,6 +511,14 @@ npm test                      # 76 个测试，含回归门禁、HTTP 控制台�
 - [结构完整性规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-integrity/spec.md)
 - [结构生命周期规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-lifecycle/spec.md)
 - [结构 CLI 规格](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-cli/spec.md)
+- [v0.8 企业智能体提案](openspec/changes/wiki-rsi-v0-8-enterprise-agent/proposal.md)
+- [v0.8 设计](openspec/changes/wiki-rsi-v0-8-enterprise-agent/design.md)
+- [LLM 适配规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/llm-provider/spec.md)
+- [外部来源同步规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/external-source-sync/spec.md)
+- [外接指引策略规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/guideline-policy/spec.md)
+- [自递归闭环规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/agent-loop/spec.md)
+- [企业混合问答规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/agent-query/spec.md)
+- [控制台企业 API 规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/review-console/spec.md)
 
 校验命令：
 
@@ -522,6 +530,7 @@ openspec validate wiki-rsi-v0-4-interaction-capture --strict
 openspec validate wiki-rsi-v0-5-fact-recursion --strict
 openspec validate wiki-rsi-v0-6-policy-recursion --strict
 openspec validate wiki-rsi-v0-7-structure-recursion --strict
+openspec validate wiki-rsi-v0-8-enterprise-agent --strict
 openspec validate wiki-rsi-console-sidebar --strict
 openspec validate --all --strict
 ```
