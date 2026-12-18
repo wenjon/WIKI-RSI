@@ -148,6 +148,7 @@ POST /api/interactions
 
 参考架构图：[docs/llm-wiki-architecture.png](docs/llm-wiki-architecture.png)（源文件 [.svg](docs/llm-wiki-architecture.svg)）。
 v0.7 当前架构状态图：[docs/architecture-v0.7-status.png](docs/architecture-v0.7-status.png)（源文件 [.svg](docs/architecture-v0.7-status.svg)）。
+v0.7 技术架构图：[docs/technical-architecture-v0.7.png](docs/technical-architecture-v0.7.png)（源文件 [.svg](docs/technical-architecture-v0.7.svg)）。
 v0.5 历史实现状态图：[docs/architecture-v0.5-status.png](docs/architecture-v0.5-status.png)（源文件 [.svg](docs/architecture-v0.5-status.svg)）。
 
 ```text

@@ -1,0 +1,394 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1880" viewBox="0 0 1920 1880" role="img" aria-labelledby="title desc">
+  <title id="title">LLM Wiki RSI 技术架构（v0.7 · 工程实现视图）</title>
+  <desc id="desc">展示单机 Node.js ESM 运行时的进程入口、模块依赖、四条核心写入链路、文件系统与 Git 持久化布局，以及确定性、可靠性、安全与验证约束。</desc>
+  <defs>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#B45309"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#6D28D9"/>
+    </marker>
+    <style>
+      .bg { fill:#EEF2F6; }
+      .title { fill:#0F172A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:32px;font-weight:800; }
+      .subtitle { fill:#475569;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:16px; }
+      .panel-head { fill:#0F172A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-blue { fill:#1D4ED8;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-head-teal { fill:#0F766E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:19px;font-weight:700; }
+      .panel-sub { fill:#64748B;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12.5px; }
+      .box-title { fill:#0F172A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-blue { fill:#1D4ED8;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-teal { fill:#0F766E;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-amber { fill:#B45309;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-purple { fill:#6D28D9;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-title-slate { fill:#334155;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:14px;font-weight:700; }
+      .box-body { fill:#475569;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+      .box-body-sm { fill:#475569;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11px; }
+      .small { fill:#64748B;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:10.5px; }
+      .mono { fill:#1E293B;font-family:Consolas, "SFMono-Regular", "Courier New", monospace;font-size:10.4px; }
+      .mono-sm { fill:#1E293B;font-family:Consolas, "SFMono-Regular", "Courier New", monospace;font-size:10px; }
+      .pill-text { fill:#0F172A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:10.5px;font-weight:600; }
+      .pill-white { fill:#FFFFFF;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px;font-weight:700; }
+      .legend-text { fill:#64748B;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12px; }
+      .foot { fill:#0F172A;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:12.5px;font-weight:700; }
+      .foot-sub { fill:#64748B;font-family:"Microsoft YaHei", "Noto Sans SC", "PingFang SC", sans-serif;font-size:11.5px; }
+    </style>
+  </defs>
+
+  <rect x="0" y="0" width="1920" height="1880" fill="#EEF2F6"/>
+
+  <!-- Header -->
+  <text class="title" x="48" y="58">LLM Wiki RSI 技术架构（v0.7 · 工程实现视图）</text>
+  <text class="subtitle" x="48" y="89">单机 Node.js ESM 运行时 · 零运行时 npm 依赖 · 文件系统持久化 + .work 独立 Git · CLI / HTTP / 测试共享领域内核</text>
+
+  <rect x="48" y="108" width="238" height="28" rx="14" fill="#0F766E"/>
+  <text class="pill-white" x="167" y="126.5" text-anchor="middle">Runtime · Node.js ≥20 ESM</text>
+  <rect x="298" y="108" width="236" height="28" rx="14" fill="#334155"/>
+  <text class="pill-white" x="416" y="126.5" text-anchor="middle">Storage · FS + Git CLI</text>
+  <rect x="546" y="108" width="270" height="28" rx="14" fill="#2563EB"/>
+  <text class="pill-white" x="681" y="126.5" text-anchor="middle">Interface · CLI + HTTP 127.0.0.1</text>
+  <rect x="828" y="108" width="226" height="28" rx="14" fill="#6D28D9"/>
+  <text class="pill-white" x="941" y="126.5" text-anchor="middle">Core · 纯函数 + SHA-256</text>
+  <text class="legend-text" x="1868" y="126" text-anchor="end">实线：调用 / 写入　虚线：只读依赖 / 可选外部调用　底色：领域边界</text>
+
+  <!-- 01 运行拓扑与进程入口 -->
+  <rect x="48" y="150" width="1824" height="205" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="179">01  运行拓扑与入口适配层（单机进程视图）</text>
+  <text class="panel-sub" x="68" y="198">每个 CLI 命令是一个独立 Node 进程；serve 常驻进程内同时承载 HTTP 与调度器；所有进程读写同一 .work/ 工作区</text>
+
+  <rect x="68" y="208" width="344" height="128" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text class="box-title-slate" x="84" y="228">浏览器控制台</text>
+  <text class="mono-sm" x="84" y="247">src/ui/index.html · app.js · style.css</text>
+  <text class="box-body-sm" x="84" y="265">静态资源 GET；JSON fetch 调用 /api/*</text>
+  <text class="box-body-sm" x="84" y="282">人工审核、查询、交互捕获、回滚入口</text>
+  <text class="box-body-sm" x="84" y="299">只通过 HTTP API 访问状态，不直接读写文件</text>
+  <text class="small" x="84" y="320">无前端构建链与第三方运行时依赖</text>
+
+  <rect x="428" y="208" width="344" height="128" rx="9" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="444" y="228">HTTP 服务（node:http）</text>
+  <text class="mono-sm" x="444" y="247">src/commands/serve.mjs</text>
+  <text class="box-body-sm" x="444" y="265">仅绑定 127.0.0.1:8787；静态资源路径校验</text>
+  <text class="box-body-sm" x="444" y="282">GET /api/state · /api/query · /api/schedule</text>
+  <text class="box-body-sm" x="444" y="299">POST /api/review · apply · rollback · scan · gate</text>
+  <text class="box-body-sm" x="444" y="316">/api/interactions · /api/gap-report · /api/candidate-diff</text>
+
+  <rect x="788" y="208" width="344" height="128" rx="9" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="804" y="228">扫描调度器（serve 进程内）</text>
+  <text class="mono-sm" x="804" y="247">src/lib/scheduler.mjs · scanner.mjs</text>
+  <text class="box-body-sm" x="804" y="265">createScheduler：setInterval(15s) + fs.watch(state/)</text>
+  <text class="box-body-sm" x="804" y="282">读取 schedule.json；仅 mode=active 时触发</text>
+  <text class="box-body-sm" x="804" y="299">tick 到期任务 → runScan(tier, trigger)；inFlight 去重</text>
+  <text class="box-body-sm" x="804" y="316">scanner 独占锁 state/scan.lock + scan-runs.jsonl</text>
+
+  <rect x="1148" y="208" width="344" height="128" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text class="box-title" x="1164" y="228">CLI 命令与测试驱动</text>
+  <text class="mono-sm" x="1164" y="247">src/commands/*.mjs · src/lib/cli.mjs</text>
+  <text class="box-body-sm" x="1164" y="265">npm run demo / ingest / policy / structure / eval ...</text>
+  <text class="box-body-sm" x="1164" y="282">参数解析、中文错误、JSON 输出、exitCode</text>
+  <text class="box-body-sm" x="1164" y="299">serve / reset / detect / propose / apply / rollback / scan</text>
+  <text class="box-body-sm" x="1164" y="316">tests/*.test.mjs 由 node --test 驱动，使用临时工作区</text>
+
+  <rect x="1508" y="208" width="344" height="128" rx="9" fill="#F8FAFC" stroke="#94A3B8" stroke-width="1.3" stroke-dasharray="6 4"/>
+  <text class="box-title-slate" x="1524" y="228">可选外部 LLM 抽取器</text>
+  <text class="mono-sm" x="1524" y="247">src/lib/extractor.mjs → createLlmExtractor</text>
+  <text class="box-body-sm" x="1524" y="265">默认 mode=rule：离线、无网络、无密钥依赖</text>
+  <text class="box-body-sm" x="1524" y="282">mode=llm：显式启用 OpenAI 兼容 /chat/completions</text>
+  <text class="box-body-sm" x="1524" y="299">密钥仅从环境内存读取，不落盘、不打印</text>
+  <text class="small" x="1524" y="319">网络边界仅存在于该可选路径</text>
+
+  <!-- 02 模块依赖与职责 -->
+  <rect x="48" y="373" width="1824" height="413" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="402">02  模块依赖与领域边界（src/ 目录映射）</text>
+  <text class="panel-sub" x="68" y="421">入口层只做协议适配与流程编排；领域模块承载算法、校验、事务与投影；基础设施统一封装文件系统、Git 与事件</text>
+
+  <rect x="68" y="435" width="434" height="62" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="84" y="455">CLI Adapter</text>
+  <text class="mono-sm" x="84" y="472">src/commands/*.mjs + src/lib/cli.mjs</text>
+  <text class="small" x="84" y="487">参数解析 / 子命令分发 / 中文错误与退出码</text>
+
+  <rect x="518" y="435" width="434" height="62" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="534" y="455">HTTP Adapter + UI</text>
+  <text class="mono-sm" x="534" y="472">src/commands/serve.mjs + src/ui/*</text>
+  <text class="small" x="534" y="487">node:http 路由 / JSON 响应 / 静态资源 / 本机回环</text>
+
+  <rect x="968" y="435" width="434" height="62" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="984" y="455">Scheduler Adapter</text>
+  <text class="mono-sm" x="984" y="472">src/lib/scheduler.mjs + schedule*.mjs</text>
+  <text class="small" x="984" y="487">定时 tick / fs.watch 热加载 / 触发 scanner</text>
+
+  <rect x="1418" y="435" width="434" height="62" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="1434" y="455">Test Harness</text>
+  <text class="mono-sm" x="1434" y="472">tests/*.test.mjs（9 文件 / 76 项）</text>
+  <text class="small" x="1434" y="487">node --test；mkdtemp + ensureWork + finally 清理</text>
+
+  <line x1="285" y1="499" x2="285" y2="518" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <line x1="735" y1="499" x2="735" y2="518" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <line x1="1185" y1="499" x2="1185" y2="518" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+  <line x1="1635" y1="499" x2="1635" y2="518" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow-slate)"/>
+
+  <rect x="68" y="522" width="284" height="160" rx="9" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.3"/>
+  <text class="box-title-blue" x="82" y="544">页面存储与检索</text>
+  <text class="mono-sm" x="82" y="566">store.mjs         loadStore / savePage / index</text>
+  <text class="mono-sm" x="82" y="584">frontmatter.mjs   parse / serialize</text>
+  <text class="mono-sm" x="82" y="602">glossary.mjs      loadGlossary / alias</text>
+  <text class="mono-sm" x="82" y="620">tokenize.mjs      BM25 分词</text>
+  <text class="mono-sm" x="82" y="638">bm25.mjs          buildSearchIndex / search</text>
+  <text class="box-body-sm" x="82" y="662">页面真值读取、链接解析、检索索引</text>
+
+  <rect x="368" y="522" width="284" height="160" rx="9" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.3"/>
+  <text class="box-title-blue" x="382" y="544">查询、评测与检测</text>
+  <text class="mono-sm" x="382" y="566">query.mjs         query / coverage_gap</text>
+  <text class="mono-sm" x="382" y="584">evaluate.mjs      queries / defects</text>
+  <text class="mono-sm" x="382" y="602">metrics.mjs      rates / summary.md</text>
+  <text class="mono-sm" x="382" y="620">detectors.mjs    6 类确定性缺口</text>
+  <text class="box-body-sm" x="382" y="644">只读 store + glossary + claims 引用</text>
+  <text class="box-body-sm" x="382" y="662">返回可复算的证据与指标</text>
+
+  <rect x="668" y="522" width="284" height="160" rx="9" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="682" y="544">治理与批次事务</text>
+  <text class="mono-sm" x="682" y="566">candidates.mjs   7 PageOps / 置信度</text>
+  <text class="mono-sm" x="682" y="584">gates.mjs        确定性门禁</text>
+  <text class="mono-sm" x="682" y="602">review.mjs       autoReview / 三态记录</text>
+  <text class="mono-sm" x="682" y="620">pageops.mjs      apply / rollbackBatch</text>
+  <text class="mono-sm" x="682" y="638">regression.mjs   mkdtemp 临时副本预检</text>
+  <text class="box-body-sm" x="682" y="662">门禁/审核参数读生效策略</text>
+
+  <rect x="968" y="522" width="284" height="160" rx="9" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="982" y="544">事实递归</text>
+  <text class="mono-sm" x="982" y="566">extractor.mjs    rule / 可选 llm</text>
+  <text class="mono-sm" x="982" y="584">claims.mjs       validate / planClaimOps</text>
+  <text class="mono-sm" x="982" y="602">claims.mjs       账本读写 / 状态机</text>
+  <text class="mono-sm" x="982" y="620">ingest.mjs       幂等 / 投影 / commit</text>
+  <text class="mono-sm" x="982" y="638">ingest.mjs       失败快照恢复</text>
+  <text class="box-body-sm" x="982" y="662">Claim / Evidence / Decision 纯函数对账</text>
+
+  <rect x="1268" y="522" width="284" height="160" rx="9" fill="#FFFBF4" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="1282" y="544">策略递归</text>
+  <text class="mono-sm" x="1282" y="566">policy-config.mjs  默认参数 / 归一化</text>
+  <text class="mono-sm" x="1282" y="584">policy.mjs         constitution / bounds</text>
+  <text class="mono-sm" x="1282" y="602">policy.mjs         validation-set / eval</text>
+  <text class="mono-sm" x="1282" y="620">policy.mjs         compare / signals</text>
+  <text class="mono-sm" x="1282" y="638">policy.mjs         propose / accept / 版本</text>
+  <text class="box-body-sm" x="1282" y="662">宪法与验证集 checksum 防篡改</text>
+
+  <rect x="1568" y="522" width="284" height="160" rx="9" fill="#F7F3FF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="1582" y="544">结构、扫描与交互</text>
+  <text class="mono-sm" x="1582" y="566">structure.mjs      snapshot / digest</text>
+  <text class="mono-sm" x="1582" y="584">structure.mjs      render / verify / build</text>
+  <text class="mono-sm" x="1582" y="602">interactions.mjs   query / followup / note</text>
+  <text class="mono-sm" x="1582" y="620">scanner.mjs        tier 分发 / scan.lock</text>
+  <text class="mono-sm" x="1582" y="638">schedule*.mjs     计划与默认配置</text>
+  <text class="box-body-sm" x="1582" y="662">结构只读消费 pages/glossary/claims</text>
+
+  <line x1="210" y1="684" x2="210" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="510" y1="684" x2="510" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="810" y1="684" x2="810" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="1110" y1="684" x2="1110" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="1410" y1="684" x2="1410" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+  <line x1="1710" y1="684" x2="1710" y2="702" stroke="#64748B" stroke-width="1.5" marker-end="url(#arrow-slate)"/>
+
+  <rect x="68" y="706" width="434" height="64" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="84" y="726">状态与路径基础设施</text>
+  <text class="mono-sm" x="84" y="743">src/lib/state.mjs</text>
+  <text class="small" x="84" y="759">workPaths 路径表 · ensureWork · readJson/writeJson · appendEvent</text>
+
+  <rect x="518" y="706" width="434" height="64" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="534" y="726">Git 封装</text>
+  <text class="mono-sm" x="534" y="743">src/lib/git.mjs</text>
+  <text class="small" x="534" y="759">spawnSync git：initRepo / commitPaths / revert / amendPaths / log / diff</text>
+
+  <rect x="968" y="706" width="434" height="64" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="984" y="726">Node 平台</text>
+  <text class="mono-sm" x="984" y="743">node:fs · path · http · child_process · crypto · url</text>
+  <text class="small" x="984" y="759">ESM type=module；Node.js ≥20；package.json 无 dependencies</text>
+
+  <rect x="1418" y="706" width="434" height="64" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text class="box-title-slate" x="1434" y="726">写入边界</text>
+  <text class="mono-sm" x="1434" y="743">workDir 参数贯穿所有读写函数</text>
+  <text class="small" x="1434" y="759">动态产物仅写 .work/；fixtures 为只读基线；受管区块隔离人工正文</text>
+
+  <!-- 03 核心写入链路 -->
+  <rect x="48" y="804" width="1824" height="422" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="833">03  核心写入链路（函数调用与事务边界）</text>
+  <text class="panel-sub" x="68" y="852">四条链路共享同一模式：纯函数计算 → 受控写入 → Git commit → 批次 JSON + 事件流；失败按快照恢复</text>
+
+  <!-- Card A: ingest -->
+  <rect x="68" y="866" width="884" height="164" rx="10" fill="#F8FBFF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text class="box-title-blue" x="84" y="888">A  事实摄入管线（ingestAll / npm run ingest）</text>
+  <rect x="84" y="902" width="128" height="26" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="94" y="919">1 raw + SHA-256</text>
+  <line x1="215" y1="915" x2="226" y2="915" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <rect x="230" y="902" width="104" height="26" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="240" y="919">2 extractor</text>
+  <line x1="337" y1="915" x2="348" y2="915" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <rect x="352" y="902" width="96" height="26" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="362" y="919">3 validate</text>
+  <line x1="451" y1="915" x2="462" y2="915" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <rect x="466" y="902" width="128" height="26" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="476" y="919">4 planClaimOps</text>
+  <line x1="597" y1="915" x2="608" y2="915" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <rect x="612" y="902" width="124" height="26" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="622" y="919">5 账本 + 投影</text>
+  <line x1="739" y1="915" x2="750" y2="915" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <rect x="754" y="902" width="158" height="26" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.2"/>
+  <text class="pill-text" x="764" y="919">6 git commit + batch</text>
+  <text class="box-body-sm" x="84" y="947">幂等键：raw SHA-256 × ingest-state.json；未变化 skipped，未来生效版本不参与</text>
+  <text class="box-body-sm" x="84" y="964">纯函数：规则抽取 / 可选 LLM → 实体、key、value 与 quote 子串校验 → 六类决策</text>
+  <text class="box-body-sm" x="84" y="981">持久化：claims.json + decisions.jsonl + 受管 claims 区块 + wiki/log.md</text>
+  <text class="box-body-sm" x="84" y="998">事务：一文档一次 commitPaths + batch(kind=ingest) + events；异常按文件快照恢复</text>
+
+  <!-- Card B: review/apply -->
+  <rect x="968" y="866" width="884" height="164" rx="10" fill="#F7FEFC" stroke="#99F6E4" stroke-width="1.4"/>
+  <text class="box-title-teal" x="984" y="888">B  审核、应用与批次回滚（serve / apply CLI）</text>
+  <rect x="984" y="902" width="80" height="26" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+  <text class="pill-text" x="994" y="919">1 staging</text>
+  <line x1="1067" y1="915" x2="1078" y2="915" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1082" y="902" width="100" height="26" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+  <text class="pill-text" x="1092" y="919">2 门禁(策略)</text>
+  <line x1="1185" y1="915" x2="1196" y2="915" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1200" y="902" width="108" height="26" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+  <text class="pill-text" x="1210" y="919">3 审核(策略)</text>
+  <line x1="1311" y1="915" x2="1322" y2="915" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1326" y="902" width="160" height="26" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+  <text class="pill-text" x="1336" y="919">4 回归预检(临时副本)</text>
+  <line x1="1489" y1="915" x2="1500" y2="915" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1504" y="902" width="150" height="26" rx="6" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.1"/>
+  <text class="pill-text" x="1514" y="919">5 apply + commit</text>
+  <line x1="1657" y1="915" x2="1668" y2="915" stroke="#0F766E" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <rect x="1672" y="902" width="150" height="26" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.2"/>
+  <text class="pill-text" x="1682" y="919">6 batch / rollback</text>
+  <text class="box-body-sm" x="984" y="947">门禁、自动审核、置信度与备注阈值统一读取 loadActivePolicyConfig(workDir)</text>
+  <text class="box-body-sm" x="984" y="964">previewRegression：mkdtempSync 复制 .work 真演，指标回退超容差即阻断</text>
+  <text class="box-body-sm" x="984" y="981">applyApprovedBatch：backupPages / restorePages 失败恢复；写 batch + events + reports</text>
+  <text class="box-body-sm" x="984" y="998">rollbackBatch：git revert + amendPaths 记日志；log 冲突保留 ours 并追加回滚记录</text>
+
+  <!-- Card C: policy -->
+  <rect x="68" y="1044" width="884" height="164" rx="10" fill="#FFFCF6" stroke="#F0D7B0" stroke-width="1.4"/>
+  <text class="box-title-amber" x="84" y="1066">C  策略递归生命周期（policy CLI / lib/policy.mjs）</text>
+  <rect x="84" y="1080" width="70" height="26" rx="6" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.1"/>
+  <text class="pill-text" x="94" y="1097">1 宪法</text>
+  <line x1="157" y1="1093" x2="168" y2="1093" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <rect x="172" y="1080" width="110" height="26" rx="6" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.1"/>
+  <text class="pill-text" x="182" y="1097">2 validation-set</text>
+  <line x1="285" y1="1093" x2="296" y2="1093" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <rect x="300" y="1080" width="110" height="26" rx="6" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.1"/>
+  <text class="pill-text" x="310" y="1097">3 evaluate(pure)</text>
+  <line x1="413" y1="1093" x2="424" y2="1093" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <rect x="428" y="1080" width="110" height="26" rx="6" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.1"/>
+  <text class="pill-text" x="438" y="1097">4 strict compare</text>
+  <line x1="541" y1="1093" x2="552" y2="1093" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <rect x="556" y="1080" width="136" height="26" rx="6" fill="#FFFFFF" stroke="#F0D7B0" stroke-width="1.1"/>
+  <text class="pill-text" x="566" y="1097">5 active + versions</text>
+  <line x1="695" y1="1093" x2="706" y2="1093" stroke="#B45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <rect x="710" y="1080" width="130" height="26" rx="6" fill="#FFFBF4" stroke="#B45309" stroke-width="1.2"/>
+  <text class="pill-text" x="720" y="1097">6 commit + batch</text>
+  <text class="box-body-sm" x="84" y="1125">宪法层 constitution.json + knob_bounds checksum；validation-set canonical checksum 篡改即失败</text>
+  <text class="box-body-sm" x="84" y="1142">evaluatePolicyOnValidationSet 纯函数；comparePolicyEvaluations 要求严格提升且无安全违规</text>
+  <text class="box-body-sm" x="84" y="1159">acceptPolicy：写 active.json / versions/&lt;id&gt;.json，旧版 superseded，批次 kind=policy</text>
+  <text class="box-body-sm" x="84" y="1176">提交 policy(&lt;id&gt;): ...；事件 state/policy-events.jsonl；rollbackBatch 恢复父版本</text>
+
+  <!-- Card D: structure -->
+  <rect x="968" y="1044" width="884" height="164" rx="10" fill="#FBF9FF" stroke="#C4B5FD" stroke-width="1.4"/>
+  <text class="box-title-purple" x="984" y="1066">D  结构视图构建与校验（structure CLI / lib/structure.mjs）</text>
+  <rect x="984" y="1080" width="112" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="994" y="1097">1 snapshot 只读</text>
+  <line x1="1099" y1="1093" x2="1110" y2="1093" stroke="#6D28D9" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <rect x="1114" y="1080" width="122" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="1124" y="1097">2 stableStringify</text>
+  <line x1="1239" y1="1093" x2="1250" y2="1093" stroke="#6D28D9" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <rect x="1254" y="1080" width="128" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="1264" y="1097">3 digest → view_id</text>
+  <line x1="1385" y1="1093" x2="1396" y2="1093" stroke="#6D28D9" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <rect x="1400" y="1080" width="122" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="1410" y="1097">4 render managed</text>
+  <line x1="1525" y1="1093" x2="1536" y2="1093" stroke="#6D28D9" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <rect x="1540" y="1080" width="128" height="26" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.1"/>
+  <text class="pill-text" x="1550" y="1097">5 manifest sha256</text>
+  <line x1="1671" y1="1093" x2="1682" y2="1093" stroke="#6D28D9" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <rect x="1686" y="1080" width="140" height="26" rx="6" fill="#F7F3FF" stroke="#6D28D9" stroke-width="1.2"/>
+  <text class="pill-text" x="1696" y="1097">6 commit / rollback</text>
+  <text class="box-body-sm" x="984" y="1125">输入：pages / glossary / claims 快照；source_digest = sha256(stableStringify(inputs))</text>
+  <text class="box-body-sm" x="984" y="1142">幂等门：structure_version + view_id + source_digest + verify 全通过 → unchanged</text>
+  <text class="box-body-sm" x="984" y="1159">输出：views/*（受管边界）+ manifest(schema + sha256) + wiki/log.md；内容无时间戳</text>
+  <text class="box-body-sm" x="984" y="1176">失败：snapshotViews / restoreViews 恢复；结构批次回滚复用 rollbackBatch</text>
+
+  <!-- 04 数据模型与持久化布局 -->
+  <rect x="48" y="1244" width="1824" height="360" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="1273">04  数据模型与文件系统布局（workDir = .work/）</text>
+  <text class="panel-sub" x="68" y="1292">无数据库：以 JSON 快照、JSONL 事件流、Markdown + 受管区块与独立 Git 提交构成持久化与审计模型</text>
+
+  <rect x="68" y="1306" width="900" height="280" rx="9" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text class="box-title-slate" x="84" y="1328">工作区文件布局（src/lib/state.mjs → workPaths）</text>
+  <text class="mono-sm" x="84" y="1351">fixtures/sandbox/          只读基线：wiki/*.md · raw/ · glossary.json · eval/</text>
+  <text class="mono-sm" x="84" y="1370">  └─ ensureWork(reset) → 复制到 .work/ + git init + 冻结基线提交</text>
+  <text class="mono-sm" x="84" y="1389">.work/                     独立 Git 仓库（所有运行时写入边界）</text>
+  <text class="mono-sm" x="84" y="1408">├─ .git/                   批次 commit / revert / amend</text>
+  <text class="mono-sm" x="84" y="1427">├─ wiki/                   *.md + index.md + log.md（claims 受管区块）</text>
+  <text class="mono-sm" x="84" y="1446">├─ raw/ + glossary.json    摄入输入副本（只读语义）</text>
+  <text class="mono-sm" x="84" y="1465">├─ claims/                 claims.json · decisions.jsonl · ingest-state.json</text>
+  <text class="mono-sm" x="84" y="1484">├─ policy/                 constitution.json · validation-set.json · active.json · versions/&lt;id&gt;.json</text>
+  <text class="mono-sm" x="84" y="1503">├─ views/                  manifest.json · overview.md · domains/*.md · communities.md · synthesis.md</text>
+  <text class="mono-sm" x="84" y="1522">├─ staging/ reviews/ reports/   候选、审核记录、baseline/final/compare、summary.md</text>
+  <text class="mono-sm" x="84" y="1541">└─ state/                  batches/ · policy-candidates/ · events.jsonl · policy-events.jsonl</text>
+  <text class="mono-sm" x="84" y="1560">                           interactions.jsonl · gaps-live.json · schedule.json · scan-runs.jsonl · scan.lock</text>
+
+  <rect x="984" y="1306" width="868" height="132" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text class="box-title" x="1000" y="1328">数据格式契约</text>
+  <text class="box-body-sm" x="1000" y="1350">JSON 快照（UTF-8 / 2 空格）：claims.json、active.json、manifest.json、batches/*.json</text>
+  <text class="box-body-sm" x="1000" y="1368">JSONL 追加流：events · decisions · interactions · policy-events · scan-runs</text>
+  <text class="box-body-sm" x="1000" y="1386">Markdown + 受管标记：&lt;!-- claims:begin/end --&gt;、&lt;!-- structure:managed:begin/end --&gt;</text>
+  <text class="box-body-sm" x="1000" y="1404">Git 对象：commitPaths(paths, msg) 只提交受影响路径；revert / amend 保留审计链</text>
+  <text class="small" x="1000" y="1423">批次命名：batch-&lt;stamp&gt;-ingest|policy|structure.json</text>
+
+  <rect x="984" y="1454" width="868" height="132" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+  <text class="box-title" x="1000" y="1476">校验、确定性与路径约束</text>
+  <text class="box-body-sm" x="1000" y="1498">canonical JSON / stableStringify 递归排序 key；SHA-256 派生 id、checksum、source_digest</text>
+  <text class="box-body-sm" x="1000" y="1516">结构清单 files[].sha256 比对；检测缺失、篡改、多余文件；拒绝绝对路径与 ..</text>
+  <text class="box-body-sm" x="1000" y="1534">失败恢复：页面、视图与日志快照在异常时还原；回滚批次走独立 Git 反向提交</text>
+  <text class="box-body-sm" x="1000" y="1552">隔离：主仓库仅代码 / fixtures / OpenSpec；动态产物限制在 workDir 内</text>
+  <text class="small" x="1000" y="1571">读取边界：loadStore 只扫描 wiki/*.md；views 为显式构建产物</text>
+
+  <!-- 05 横切技术约束 -->
+  <rect x="48" y="1622" width="1824" height="156" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text class="panel-head" x="68" y="1651">05  横切技术约束（确定性 / 可靠性 / 安全 / 验证）</text>
+  <text class="panel-sub" x="68" y="1670">这些约束由代码结构、文件格式、锁与测试共同保证，而不是依赖外部基础设施</text>
+
+  <rect x="68" y="1684" width="434" height="78" rx="9" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.3"/>
+  <text class="box-title-blue" x="84" y="1704">确定性计算</text>
+  <text class="box-body-sm" x="84" y="1722">纯函数核心 + canonical 排序；相同输入得到相同 id / 摘要</text>
+  <text class="box-body-sm" x="84" y="1739">结构视图内容不含时间戳；批次时间仅记录在 manifest 与日志</text>
+  <text class="small" x="84" y="1755">规则抽取与评估不依赖随机数、时钟或外部服务</text>
+
+  <rect x="518" y="1684" width="434" height="78" rx="9" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.3"/>
+  <text class="box-title-teal" x="534" y="1704">可靠性与恢复</text>
+  <text class="box-body-sm" x="534" y="1722">写入前快照、异常 restore；批事务失败不落半成品</text>
+  <text class="box-body-sm" x="534" y="1739">scan.lock 以 wx 独占创建；陈旧锁按 expires_at 清理</text>
+  <text class="small" x="534" y="1755">回归预检在系统临时目录执行，finally 清理副本</text>
+
+  <rect x="968" y="1684" width="434" height="78" rx="9" fill="#FFFBF4" stroke="#F0D7B0" stroke-width="1.3"/>
+  <text class="box-title-amber" x="984" y="1704">安全边界</text>
+  <text class="box-body-sm" x="984" y="1722">HTTP 仅绑定 127.0.0.1:8787；静态资源路径校验 UI_DIR 越界拒绝</text>
+  <text class="box-body-sm" x="984" y="1739">默认 rule 不联网；OPENAI_API_KEY 仅内存读取，不落盘不打印</text>
+  <text class="small" x="984" y="1755">写入路径限定 workDir；受管区块隔离人工正文</text>
+
+  <rect x="1418" y="1684" width="434" height="78" rx="9" fill="#F7F3FF" stroke="#C4B5FD" stroke-width="1.3"/>
+  <text class="box-title-purple" x="1434" y="1704">验证与交付</text>
+  <text class="box-body-sm" x="1434" y="1722">node --test：9 个测试文件 76 项通过；临时工作区结束清理</text>
+  <text class="box-body-sm" x="1434" y="1739">OpenSpec 8 个变更严格校验通过；零运行时 npm 依赖</text>
+  <text class="small" x="1434" y="1755">demo 指标基线：14→16 页、查询命中 20→22</text>
+
+  <!-- Footer -->
+  <text class="foot" x="48" y="1810">技术边界：单机单进程文件系统架构；无数据库、无消息队列、无运行时 npm 依赖；Git CLI 是唯一外部可执行依赖（rule 模式下）。</text>
+  <text class="foot-sub" x="48" y="1834">验证基线：Node.js ≥20 ESM · 9 个测试文件 76 项通过 · OpenSpec 8 个变更严格校验 · demo 14→16 页 / 命中 20→22</text>
+  <text class="foot-sub" x="48" y="1856">说明：实线表示调用 / 写入；虚线表示只读依赖或可选外部调用。所有动态写入发生在 .work/ 内独立 Git 仓库。</text>
+</svg>
