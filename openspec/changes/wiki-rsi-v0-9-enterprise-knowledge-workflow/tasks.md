@@ -83,7 +83,7 @@
 - [x] 9.1 `package.json`：版本升 `0.9.0`，新增脚本与 `test` 列表补 `tests/v09-workflow.test.mjs`
 - [x] 9.2 更新 `README.md`（双角色入口、查询门户、决策窗口、联合知识库）、`docs/DESIGN-NOTES.md`，新增 `docs/V0.9.0_ENTERPRISE_WORKFLOW.md`
 - [x] 9.3 更新本变更 `tasks.md` 勾选与 `design.md` 实现偏差记录；验证 `openspec validate --all --strict` 通过
-- [ ] 9.4 基线复核：`.work` 不残留上传/检查点/通知产物，`schedule.mode` 保持 `manual`，Git 与远端同步后推送
+- [x] 9.4 基线复核：`.work` 不残留上传/检查点/通知产物，`schedule.mode` 保持 `manual`，Git 与远端同步后推送
 
 ## Workflow follow-up
 
