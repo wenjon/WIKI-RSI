@@ -177,3 +177,61 @@
 4. 知识 Owner 上传后的自动同步/抽取触发时机（复用 v0.8 `sync` + `ingest`）。
 
 Gate：上述细化项确认并补充技术设计后，才进入任务拆解与实现；在此之前不修改 `src/` 与运行时行为。
+
+---
+
+## 实现设计草案（面向开发，供评审）
+
+以下为六项能力的初步技术方案，按"比赛阶段轻量级、复用 v0.1–v0.8 现有模块、零新增 npm 依赖"原则设计；进入开发前需评审确认。
+
+### T1. 双角色入口（enterprise-roles）
+
+- 复用现有 `serve.mjs` 与治理控制台；新增**业务用户查询门户**作为独立页面（见 T5）。
+- 新增 `src/lib/users.mjs`：极简用户/角色模型（`business` 知识 Owner / `system` 系统用户），默认从 `.work/state/users.json` 读取，无真实登录体系（比赛阶段可先按单一部署账号 + 界面入口区分）。
+- 权限控制：治理操作（审核/回滚/扫描配置）只对 `system` 开放；`business` 只有查询、追问、备注、上传文档与查看自身上传状态。
+- 审计：关键动作追加 `.work/state/events.jsonl`（操作者、角色、时间、对象、结果）。
+
+### T2. 全量扫描（full-scan）
+
+- 复用 `scanner.mjs`（检测器）、`scheduler.mjs`（tick/热加载）、`scan.lock`。
+- 扩展 `src/lib/scanner.mjs` 新增 `runFullScan(workDir, options)`：按分片（默认 20 页）串行执行（并发 1），每片完成写检查点 `.work/state/scan-checkpoints.json`；窗口上限 10 分钟、页面预算 200、锁过期 30 分钟；崩溃后从检查点续扫。
+- `schedule.json` 增加 `full_scan` 任务（每天一次，默认低峰时段）+ 手动触发（复用现有 CLI/API 触发方式）。
+- 结果：全量缺口报告 + 相对上轮差异（新增/持续/已消除），写入现有 `gap-report` 投影并进入决策窗口。
+
+### T3. 告知与决策窗口（decision-window）
+
+- 新增 `src/lib/decision-window.mjs`：从候选/批次/缺口投影出三类状态（`auto_updated` / `manual_decision_required` / `still_missing`），数据源唯一（不建第二套状态）。
+- 自动更新边界：门禁与回归通过的**高置信度**候选走自动批次（仅告知）；其余进入 `manual_decision_required`；无候选缺口进入 `still_missing`。
+- 新增 `src/lib/notify.mjs`：通知渠道（邮件必须；IM 具备时同样支持），支持超时提醒、升级、认领与 SLA；话术模板使用平白话术；通知状态写 `.work/state/notifications.jsonl`。
+- API：`GET /api/decision-window`（三类状态）、`POST /api/decision-window/items/:id/action`（通过/驳回/修改/发起资料请求/忽略）。
+
+### T4. 资料请求与自助上传（business-user-material-request）
+
+- 新增 `src/lib/material-request.mjs`：请求状态机（`requested / notified / uploaded / validating / linked / closed / cancelled`），请求可关联缺口/页面/Claim/查询/候选。
+- 上传：`business` 用户在门户亲手上传；**技术校验自动**（文件类型白名单 docx/md/pptx/pdf/xlsx、大小上限、SHA-256、上传人、关联请求）；存储隔离到 `.work/uploads/<request_id>/`，不覆盖 wiki。
+- 内容校验：不依赖系统用户人工审核；上传进入既有 `sync` + `ingest` 流程后，由周期/手动扫描发现质量问题。
+- API：`POST /api/material-requests`、`POST /api/material-requests/:id/upload`、`GET /api/material-requests`；通知经 `notify.mjs`。
+
+### T5. 查询 HMI（query-hmi）
+
+- 新增门户页面 `src/ui/portal.html` + `src/ui/portal.js`（独立于治理控制台）：查询输入、答案与证据引用、证据不足提示、缺口展示、"我有资料可上传"入口、反馈/纠错、会话历史。
+- 复用 `/api/query/agent`（抽取式/混合问答）、`/api/interactions`（追问/备注捕获）、`/api/material-requests`（资料补充）。
+- 权限：门户对所有用户开放查询（全量范围）；治理操作入口只出现在系统用户控制台。
+
+### T6. 远程 RAG + 本地 SAG 联合（joint-knowledge-base）
+
+- **分层**：远程 RAG = 原文证据层（原始文档召回）；本地 SAG = 结构化事件/属性索引层（页面/Claim/结构视图/属性检索，即现有本地检索能力）。
+- 新增 `src/lib/rag-connector.mjs`：远程内容接入，内容类型白名单 docx/md/pptx/pdf/xlsx；优先 **API 替换**（拉取/替换远程内容并登记来源版本），API 不支持时走**手动替换**（上传至本地同步入口）。
+- 新增 `src/lib/joint-query.mjs`：查询时本地 SAG 与远程 RAG **联合召回**，统一引用格式并标注来源；远程不可达/超时/认证失败时降级为本地 SAG 并记录 `fallback_reason`。
+- 写入边界：远程内容进入本地 Wiki 前 MUST 经过 `sync`/`ingest`/候选/审核/Git；远程来源废止触发本地过期提示与重编译建议。
+- 可观测：`.work/state/joint-queries.jsonl` 记录来源、耗时、失败/降级原因，不记录敏感凭据。
+- API：`POST /api/rag/replace`（API 替换）、`POST /api/rag/manual-upload`（手动替换）。
+
+### 实现顺序建议
+
+1. T1 + T5（门户与双角色入口，业务用户可先用起来）
+2. T2（全量扫描机制）
+3. T3 + T4（决策窗口与资料闭环，含通知）
+4. T6（联合知识库，依赖 T3/T4 的资料与决策链路）
+
+每步均以现有 81 项测试为回归基线，新增能力自带测试；实现前需按 8.2 补充任务拆解。
