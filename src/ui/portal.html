@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>知识查询门户 · Wiki RSI</title>
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <div class="header-brand">
+      <div class="brand-logo" aria-hidden="true">查</div>
+      <div class="brand-text">
+        <h1 class="brand-title">知识查询门户</h1>
+        <p class="brand-sub">这里可以查询全部知识内容；发现问题可以直接补充资料。</p>
+      </div>
+    </div>
+
+    <div class="identity" id="identity" aria-live="polite">
+      <span class="identity-label">当前身份</span>
+      <span class="identity-name" id="identity-name">正在识别…</span>
+      <span class="role-chip role-business" id="identity-role">—</span>
+      <div class="identity-switch" id="identity-switch" hidden>
+        <label class="identity-switch-label" for="identity-select">换一个身份查看</label>
+        <select class="identity-select" id="identity-select" aria-label="换一个身份查看"></select>
+      </div>
+    </div>
+  </header>
+
+  <main class="portal-main">
+    <section class="card query-card" aria-labelledby="query-heading">
+      <h2 class="card-title" id="query-heading">查一查</h2>
+      <form class="query-form" id="query-form">
+        <label class="field-label" for="question-input">你想查什么？</label>
+        <div class="query-row">
+          <input
+            class="text-input"
+            id="question-input"
+            name="q"
+            type="text"
+            autocomplete="off"
+            placeholder="例如：差旅报销标准是多少？"
+            aria-describedby="query-hint"
+          />
+          <button class="btn primary" id="query-button" type="submit">查询</button>
+        </div>
+        <p class="hint" id="query-hint">按 Enter 也可以直接查询；查询范围覆盖全部知识内容。</p>
+      </form>
+      <p class="status" id="query-status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card result-card" id="result-card" aria-labelledby="result-heading" hidden>
+      <div class="section-head">
+        <h2 class="card-title" id="result-heading">回答</h2>
+        <span class="pill" id="result-confidence" hidden></span>
+      </div>
+      <p class="gap-note" id="gap-note" hidden></p>
+      <p class="answer-text" id="answer-text"></p>
+      <div class="citations" id="citations" hidden>
+        <h3 class="sub-heading">引用来源</h3>
+        <ul class="citation-list" id="citation-list" aria-label="引用来源"></ul>
+      </div>
+      <p class="hint citation-empty" id="citation-empty" hidden>这次回答没有带出来源标题，答案已经直接展示在上方。</p>
+      <div class="feedback" id="feedback" hidden>
+        <p class="feedback-text">这条回答对你有用吗？</p>
+        <div class="feedback-actions">
+          <button class="btn ghost sm" id="feedback-helpful" type="button">有用</button>
+          <button class="btn ghost sm" id="feedback-not-helpful" type="button">没解决我的问题</button>
+        </div>
+        <p class="status" id="feedback-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="result-actions">
+        <p class="result-actions-text">这里资料不够？可以直接告诉我们缺什么。</p>
+        <button class="btn" id="supplement-button" type="button">这里资料不够？补充一份</button>
+      </div>
+    </section>
+
+    <section class="card supplement-card" id="supplement-card" aria-labelledby="supplement-heading" hidden>
+      <h2 class="card-title" id="supplement-heading">补充一份资料</h2>
+      <p class="card-sub" id="supplement-sub">写下缺的是哪份资料，提交后可以马上上传文件。</p>
+
+      <form class="stack-form" id="supplement-form" novalidate>
+        <div class="field">
+          <label class="field-label" for="request-title">资料标题（必填）</label>
+          <input
+            class="text-input"
+            id="request-title"
+            type="text"
+            required
+            autocomplete="off"
+            placeholder="例如：2025 年差旅报销标准"
+            aria-describedby="request-title-hint"
+          />
+          <p class="hint" id="request-title-hint">用一句话说明缺的是哪份资料。</p>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="request-description">补充说明（可选）</label>
+          <textarea
+            class="text-input"
+            id="request-description"
+            rows="3"
+            placeholder="比如：哪个部门在用、希望写清哪些内容"
+            aria-describedby="request-description-hint"
+          ></textarea>
+          <p class="hint" id="request-description-hint">补充背景信息，方便更快补齐资料。</p>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn primary" id="request-submit" type="submit">提交补充请求</button>
+          <button class="btn ghost" id="request-cancel" type="button">取消</button>
+        </div>
+        <p class="status" id="request-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <div class="upload-panel" id="upload-panel" aria-labelledby="upload-heading" hidden>
+        <h3 class="sub-heading" id="upload-heading">上传资料</h3>
+        <p class="upload-target">请求号：<strong id="request-id-value">—</strong></p>
+        <p class="hint" id="upload-hint">支持 .docx / .md / .pptx / .pdf / .xlsx，单个文件不超过 20MB。</p>
+        <div class="field">
+          <label class="field-label" for="file-input">上传文件</label>
+          <div class="upload-row">
+            <input
+              class="file-input"
+              id="file-input"
+              type="file"
+              accept=".docx,.md,.pptx,.pdf,.xlsx"
+              aria-describedby="upload-hint"
+            />
+            <button class="btn primary" id="upload-button" type="button">上传资料</button>
+          </div>
+        </div>
+        <p class="status" id="upload-status" role="status" aria-live="polite"></p>
+        <ul class="check-list" id="upload-checks" aria-label="技术校验结果"></ul>
+      </div>
+    </section>
+
+    <section class="card history-card" id="history-card" aria-labelledby="history-heading" hidden>
+      <div class="section-head">
+        <h2 class="card-title" id="history-heading">本次会话查询记录</h2>
+        <button class="btn ghost sm" id="history-clear" type="button">清空</button>
+      </div>
+      <ul class="history-list" id="history-list" aria-label="本次会话查询记录"></ul>
+    </section>
+
+    <section class="card requests-card" aria-labelledby="requests-heading">
+      <div class="section-head">
+        <h2 class="card-title" id="requests-heading">我发起的补充请求</h2>
+        <button class="btn ghost sm" id="requests-refresh" type="button">刷新</button>
+      </div>
+      <p class="status" id="requests-status" role="status" aria-live="polite"></p>
+      <ul class="request-list" id="request-list" aria-label="我发起的补充请求"></ul>
+    </section>
+  </main>
+
+  <footer class="portal-footer">
+    <p>这个页面只做查询和补充资料；知识内容的整理与更新由知识管理员在后台完成。</p>
+  </footer>
+
+  <script src="/portal.js" defer></script>
+</body>
+</html>

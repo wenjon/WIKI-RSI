@@ -33,6 +33,7 @@ import { readInteractions, readLiveGaps } from './interactions.mjs';
 import { syncExternalSources } from './connectors.mjs';
 import { applyOnlineGuideline, loadEffectiveEnterprisePolicy } from './guideline-policy.mjs';
 import { createLlmClient } from './llm-provider.mjs';
+import { notifyAutoUpdated } from './notify.mjs';
 
 function appendAgentRun(workDir, record) {
   const file = workPaths(workDir).agentRuns;
@@ -367,6 +368,14 @@ export async function runEnterpriseAgentLoop(workDir, options = {}) {
         try {
           const batch = applyWithRegressionGate(workDir, { reviewer: 'agent:loop' });
           log.apply = { status: 'applied', batch_id: batch.batch_id, commit: batch.commit, changed_pages: batch.changed_pages };
+          // 5.2 自动更新后只告知：自动写入的更新通知系统用户，不要求逐条批准。
+          try {
+            const notice = notifyAutoUpdated(workDir, { now: cycleNow });
+            log.auto_notified = notice.notified.length;
+          } catch (error) {
+            log.auto_notified = 0;
+            log.auto_notify_error = error.message;
+          }
         } catch (error) {
           log.apply = { status: 'blocked', code: error.code ?? null, error: error.message };
         }

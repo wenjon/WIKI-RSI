@@ -235,3 +235,42 @@ Gate：上述细化项确认并补充技术设计后，才进入任务拆解与�
 4. T6（联合知识库，依赖 T3/T4 的资料与决策链路）
 
 每步均以现有 81 项测试为回归基线，新增能力自带测试；实现前需按 8.2 补充任务拆解。
+
+### 复用接口冻结清单（实现期基线）
+
+新模块只依赖下列**已存在导出**，不直接改内部实现；如需扩展，先扩展再调用。
+
+| 模块 | 冻结的导出 | v0.9 用途 |
+| --- | --- | --- |
+| `state.mjs` | `workPaths`、`readJson`、`writeJson`、`appendEvent`、`ensureWork` | 路径与读写、审计事件 |
+| `scanner.mjs` | `runScan`、`readScanRuns` | 增量扫描基线；全量扫描在其上扩展 |
+| `schedule.mjs` | `loadSchedule`、`planSchedule`、`validateSchedule` | `full_scan` 任务配置校验 |
+| `scheduler.mjs` | `createScheduler` | 调度启动/状态 |
+| `store.mjs` | `loadStore` | 页面加载 |
+| `glossary.mjs` | `loadGlossary` | 术语与来源 |
+| `query.mjs` | `buildSearchIndex`、`query` | 本地 SAG 检索 |
+| `agent-query.mjs` | `agentQuery` | 联合查询的本地侧 |
+| `interactions.mjs` | `recordInteraction`、`readInteractions`、`readLiveGaps`、`buildGapReport` | 查询捕获与缺口报告 |
+| `candidates.mjs` | `readCandidates`、`updateCandidate`、`saveCandidates` | 决策窗口数据源 |
+| `pageops.mjs` | `applyApprovedBatch`、`rollbackBatch`、`readBatches` | 自动更新批次与回滚 |
+| `git.mjs` | `head`、`commitAll`、`changedFiles` | 批次与差异 |
+| `connectors.mjs` | `syncExternalSources` | 资料与远程内容入库 |
+| `review.mjs` | `recordReview`、`readReviews` | 审核联动 |
+
+目录约定（1.3）：新增模块一律落在 `src/lib/*.mjs`（`users.mjs` / `decision-window.mjs` / `notify.mjs` / `material-request.mjs` / `rag-connector.mjs` / `joint-query.mjs`），门户页面为 `src/ui/portal.html` 与 `src/ui/portal.js`；不得在 `src/commands/serve.mjs` 内联新增业务逻辑，只做路由接线。
+
+## 实现偏差与落地记录（2026-12-21）
+
+实现阶段对设计草案的落地取舍，均为“不改变已确认需求、不破坏 v0.1–v0.8 契约”的附加或简化：
+
+1. **全量扫描调度（4.4）**：`full_scan` 作为 `schedule.json` 的顶层配置存在，**不进入 `jobs` 数组**，既有 3 项 `jobs` 契约不变；`createScheduler` 的 `enableFullScan` 默认关闭，仅 `serve` 显式开启；`schedule.mode` 仍默认 `manual`。
+2. **检查点续扫（4.2）**：每片结束写 `state/scan-checkpoints.json`；`resume` 按分片索引与页集合跳过已完成分片，不重算未变更页哈希，避免额外扫描开销。
+3. **通知通道（5.3）**：内置 transport 只落盘 `.work/state/notifications.jsonl` 与审计记录（mock），真实邮件/IM 通过可注入的 `transport` 接入；IM 默认关闭，邮件必选。
+4. **上传传输（6.2）**：资料以 base64 JSON 走 40MB 请求体上限，避免 multipart 解析与新增依赖；白名单、魔数/文本嗅探、SHA-256、隔离目录均在服务端完成。
+5. **资料接入链路（6.4）**：`POST /api/material-requests/:id/link` 在未显式传入结果时，由服务端执行真实 `sync → ingest → scan` 把上传资料接进 raw/候选；docx/pptx/pdf/xlsx 等二进制资料不伪造抽取，保持隔离并返回 `skipped` 说明，待外部解析后再入库。
+6. **远程 RAG（7.1）**：本部署无真实远程接口；`replaceViaApi` 返回 `supported:false` / `api_not_configured`，`replaceRemoteContent` 自动降级 `manual`（暂存 → sync → ingest → scan），两条通道均留痕可回滚。
+7. **缺口差异（4.5）**：`gap_diff` 只从最近一次成功 full run 的 `scan-runs.jsonl` 记录推导（`readLatestGapDiff`），不新增状态文件；尚无全量记录时为 `null`，界面给出提示。
+8. **决策动作语义（5.4）**：`approve` / `modify` 只记录决策与审计，不直接改写 Wiki；内容替换仍走候选审核 → 批次 → 回滚，`reject` 已自动写入项时先 `rollbackBatch` 再落决策。
+9. **门户反馈（6.6 / query-hmi）**：新增交互类型 `feedback`（`verdict` 为 `helpful` / `not_helpful`），会话历史存浏览器 sessionStorage（上限 10 条，仅本次会话），不落服务端。
+10. **远程来源废止（7.4）**：新增 `POST /api/rag/deprecate`（`system` 角色）与 `state/rag-deprecations.jsonl`；只标记 raw 文档为 `deprecated` 并给出 `scan` / `ingest` 重编译建议与受影响页面，不自动修改 Wiki。
+11. **API 参数扩展（4.1）**：`POST /api/scan/full` 额外接受 `shard_size` / `max_pages` / `max_minutes`，用于验证预算参数可覆盖；`GET /api/decision-window` 额外返回 `rag_deprecations` 供界面提示。

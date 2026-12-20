@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, workPaths } from './state.mjs';
-import { latestRunAtOrBefore, loadSchedule, planSchedule } from './schedule.mjs';
-import { readScanRuns, runScan as defaultRunScan } from './scanner.mjs';
+import { fullScanConfig, latestRunAtOrBefore, loadSchedule, planSchedule } from './schedule.mjs';
+import { readScanRuns, runFullScan as defaultRunFullScan, runScan as defaultRunScan } from './scanner.mjs';
 
 function latestSuccessfulRun(workDir, tier) {
   const runs = readScanRuns(workDir).filter((run) => run.status === 'success' && run.tier === tier);
@@ -12,6 +12,10 @@ function latestSuccessfulRun(workDir, tier) {
 export function createScheduler({
   workDir,
   runScan = null,
+  runFullScan = null,
+  // v0.9：全量扫描调度默认关闭以保持 v0.1–v0.8 调度语义不变，
+  // 生产入口（serve.mjs）显式打开；新测试也显式打开。
+  enableFullScan = false,
   now = () => new Date(),
   intervalMs = 15_000,
   watch = true,
@@ -29,10 +33,20 @@ export function createScheduler({
       const last = latestSuccessfulRun(workDir, job.tier);
       if (last?.ended_at) fired.set(job.id, new Date(last.ended_at));
     }
+    const full = config && enableFullScan ? fullScanConfig(config) : null;
+    if (full) {
+      const last = latestSuccessfulRun(workDir, 'full');
+      if (last?.ended_at) fired.set('full_scan', new Date(last.ended_at));
+    }
   }
 
   function timedJobs() {
-    return (config?.jobs ?? []).filter((job) => job.enabled && ['daily', 'weekly'].includes(job.trigger));
+    const jobs = (config?.jobs ?? []).filter((job) => job.enabled && ['daily', 'weekly'].includes(job.trigger));
+    const full = config && enableFullScan ? fullScanConfig(config) : null;
+    if (full && full.enabled && ['daily', 'weekly'].includes(full.trigger)) {
+      jobs.push({ ...full, id: 'full_scan', tier: 'full' });
+    }
+    return jobs;
   }
 
   function syncTimer() {
@@ -58,8 +72,16 @@ export function createScheduler({
       fired.set(job.id, due);
       inFlight.add(job.id);
       try {
-        const options = { workDir, tier: job.tier, trigger: job.trigger, now: atDate, schedule: config };
-        const result = runScan ? runScan(options) : defaultRunScan(workDir, options);
+        // v0.9：full_scan 走分片+检查点的全量扫描，其余层级仍走增量扫描。
+        const isFull = job.id === 'full_scan' || job.tier === 'full';
+        const baseOptions = { workDir, tier: job.tier, trigger: job.trigger, now: atDate, schedule: config };
+        let result;
+        if (isFull) {
+          const fullOptions = { trigger: job.trigger, now: atDate, schedule: config };
+          result = runFullScan ? runFullScan(workDir, fullOptions) : defaultRunFullScan(workDir, fullOptions);
+        } else {
+          result = runScan ? runScan(baseOptions) : defaultRunScan(workDir, baseOptions);
+        }
         if (result && typeof result.then === 'function') {
           result.catch((error) => {
             lastError = String(error.message ?? error);

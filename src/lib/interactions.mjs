@@ -9,7 +9,8 @@ import { gateCandidate } from './gates.mjs';
 import { normalizeKey } from './tokenize.mjs';
 import { loadActivePolicyConfig } from './policy-config.mjs';
 
-export const INTERACTION_TYPES = ['query', 'followup', 'note'];
+// v0.9：门户新增「这条回答有用吗」反馈，落交互日志但不再触发检索与缺口。
+export const INTERACTION_TYPES = ['query', 'followup', 'note', 'feedback'];
 
 function nowDate(value) {
   const date = value instanceof Date ? value : new Date(value ?? Date.now());
@@ -381,7 +382,28 @@ export function recordInteraction(workDir, input = {}) {
   const type = input.type ?? 'query';
   if (!INTERACTION_TYPES.includes(type)) throw new Error(`不支持的交互类型: ${type}`);
   if (type === 'note') return captureNote(workDir, input);
+  if (type === 'feedback') return recordFeedback(workDir, input);
   return recordQueryInteraction(workDir, input);
+}
+
+function recordFeedback(workDir, input = {}) {
+  const at = nowDate(input.now);
+  const question = String(input.text ?? '').trim();
+  if (!question) throw new Error('反馈需要关联一次提问内容');
+  const verdict = String(input.verdict ?? '').trim();
+  if (!['helpful', 'not_helpful'].includes(verdict)) throw new Error(`不支持的反馈结论: ${verdict || '空'}`);
+  const interaction = {
+    interaction_id: interactionId(workDir, at),
+    type: 'feedback',
+    at: at.toISOString(),
+    actor: input.actor ?? '工程师',
+    query: question,
+    verdict,
+    page_id: input.page_id ?? null,
+    comment: input.comment ?? null,
+  };
+  appendInteraction(workDir, interaction);
+  return { interaction_id: interaction.interaction_id, type: 'feedback', verdict };
 }
 
 function pageOf(gap, store) {

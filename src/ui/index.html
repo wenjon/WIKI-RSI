@@ -65,6 +65,10 @@
               <span>暂存晋升</span>
               <span class="nav-count" id="nav-staging">—</span>
             </button>
+            <button class="submenu-item" type="button" data-nav="decision-window">
+              <span>决策窗口</span>
+              <span class="nav-count" id="nav-decision">—</span>
+            </button>
           </div>
         </div>
 
@@ -119,6 +123,7 @@
       <div class="sidebar-footer">
         <div class="meta-pills sidebar-meta" id="top-meta"></div>
         <div class="sidebar-note">数据来自 <code>.work/</code> 沙箱 · 仅本机访问</div>
+        <div class="sidebar-note">业务查询门户：<a href="/portal" target="_blank" rel="noopener">/portal</a></div>
         <div class="sidebar-note">冻结真值：14 个缺口 / 24 条检索题</div>
         <div class="sidebar-note">扫描计划默认手动模式 · 配置在 <code>state/schedule.json</code></div>
         <div class="sidebar-note" id="footer-time">—</div>
@@ -204,6 +209,25 @@
                 <div id="atlas-tree"></div>
               </div>
               <div class="card doc-card" id="atlas-document"></div>
+            </div>
+          </div>
+
+          <div class="workspace-view hidden" id="view-decision" role="tabpanel">
+            <div class="gap-layout">
+              <div class="card gap-list-card">
+                <div class="card-header">
+                  <div>
+                    <div class="card-title">决策窗口</div>
+                    <div class="card-subtitle">高置信度自动更新后仅告知；其余需要你手动决定，并可一键发起资料补充</div>
+                  </div>
+                  <button class="btn ghost sm" id="decision-notify-btn" type="button" title="把已自动更新的内容再告知一遍（同一更新只发一次）">告知自动更新</button>
+                </div>
+                <div class="decision-subline" id="decision-gapdiff"></div>
+                <div class="gap-stats" id="decision-stats"></div>
+                <div class="gap-filters" id="decision-filters"></div>
+                <div class="gap-list" id="decision-list"></div>
+              </div>
+              <div class="card gap-detail-card" id="decision-detail"></div>
             </div>
           </div>
 

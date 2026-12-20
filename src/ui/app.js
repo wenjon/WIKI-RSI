@@ -98,7 +98,7 @@ const LAYER_DEFS = [
   { id: 'archive', name: '_archive / 归档', desc: '历史快照与回退入口' },
 ];
 
-const VIEWS = new Set(['review', 'atlas', 'evolution', 'gaps']);
+const VIEWS = new Set(['review', 'atlas', 'evolution', 'gaps', 'decision']);
 const NAV_DEFS = {
   'overview-all': { view: 'review', overview: true, group: '知识库盘点', label: '全局盘点与漏斗', queueFilter: 'pending' },
   'layer-moc': { view: 'review', overview: true, group: '知识库盘点', label: 'MOC 总索引', layer: 'moc', queueFilter: 'all' },
@@ -108,6 +108,7 @@ const NAV_DEFS = {
   'review-conflict': { view: 'review', overview: true, group: '治理工作台', label: '规则冲突', opFilter: ['ADD_CONFLICT'], queueFilter: 'all' },
   'review-expired': { view: 'review', overview: true, group: '治理工作台', label: '信息过期', opFilter: ['MARK_STALE', 'UPDATE_SOURCE'], queueFilter: 'all' },
   'review-staging': { view: 'review', overview: true, group: '治理工作台', label: '暂存晋升', opFilter: ['CREATE_PAGE'], queueFilter: 'all' },
+  'decision-window': { view: 'decision', overview: false, group: '治理工作台', label: '决策窗口', queueFilter: 'all' },
   'tree-browse': { view: 'atlas', overview: false, group: '知识资产树', label: '目录与正文预览' },
   'gaps-report': { view: 'gaps', overview: false, group: '缺口与交互', label: '知识缺口报告' },
   interactions: { view: 'gaps', overview: false, group: '缺口与交互', label: '工程师交互' },
@@ -135,6 +136,10 @@ const app = {
   lastQueryInteractionId: null,
   gapFilter: 'all',
   selectedGap: null,
+  decision: null,
+  decisionFilter: 'manual_decision_required',
+  selectedDecision: null,
+  decisionReason: '',
   notePageId: '',
   modifyId: null,
 };
@@ -448,6 +453,8 @@ function renderNav() {
   setNavCount('nav-interactions', interactions().length);
   setNavCount('nav-git-head', head);
   setNavCount('nav-mode', mode);
+  const decisionCountsNow = decisionCounts();
+  setNavCount('nav-decision', (decisionCountsNow.manual_decision_required ?? 0) + (decisionCountsNow.still_missing ?? 0));
   $$('.submenu-item[data-nav]').forEach((item) => item.classList.toggle('active', item.dataset.nav === app.nav));
 }
 
@@ -1315,6 +1322,210 @@ function renderGapReport() {
   renderInteractionLog();
 }
 
+function decisionItems() {
+  return app.decision?.items ?? [];
+}
+
+function decisionCounts() {
+  return app.decision?.counts ?? { auto_updated: 0, manual_decision_required: 0, still_missing: 0 };
+}
+
+const DECISION_STATE_META = {
+  auto_updated: { label: '已自动更新', badge: 'badge-green', hint: '已自动写入，此条仅告知；如不同意可驳回并回滚' },
+  manual_decision_required: { label: '待你决策', badge: 'badge-amber', hint: '门禁或置信度未达自动更新条件，需要你决定是否替换' },
+  still_missing: { label: '仍缺资料', badge: 'badge-red', hint: '缺口尚未消除，建议发起资料补充请求' },
+};
+
+function decisionStateMeta(state) {
+  return DECISION_STATE_META[state] ?? { label: state, badge: 'badge-amber', hint: '' };
+}
+
+function decisionItemRow(item) {
+  const meta = decisionStateMeta(item.state);
+  const selected = item.id === app.selectedDecision;
+  const overdue = item.sla?.overdue ? '<span class="badge badge-red">超时</span>' : '';
+  const escalated = item.sla?.escalated ? '<span class="badge badge-amber">已升级</span>' : '';
+  return `
+    <div class="queue-item ${selected ? 'selected' : ''}" data-decision="${esc(item.id)}" role="button" tabindex="0" aria-pressed="${selected}">
+      <div class="queue-item-top">
+        <span class="badge ${meta.badge}">${esc(meta.label)}</span>
+        ${overdue}${escalated}
+        <span class="pill">${esc(item.kind === 'candidate' ? '修订提案' : '知识缺口')}</span>
+      </div>
+      <div class="queue-item-title">${esc(item.title || item.id)}</div>
+      <div class="queue-item-sub">${esc(item.summary || item.page_id || '')}</div>
+    </div>
+  `;
+}
+
+function decisionDetailHtml(item) {
+  if (!item) {
+    return `
+      <div class="card-header">
+        <div>
+          <div class="card-title">决策详情</div>
+          <div class="card-subtitle">选择左侧条目查看处理方式</div>
+        </div>
+      </div>
+      <div class="queue-empty">暂无待决策条目。运行一次全量扫描或发起资料补充后可在此查看。</div>
+    `;
+  }
+  const meta = decisionStateMeta(item.state);
+  const actions = Array.isArray(item.actions) ? item.actions : [];
+  const actionLabel = {
+    approve: '同意并替换',
+    reject: '驳回（需填写原因）',
+    modify: '修改后处理',
+    'request-material': '发起资料补充',
+    ignore: '暂不处理',
+  };
+  const sla = item.sla ?? {};
+  const decision = item.decision;
+  const decisionLine = decision && decision.status
+    ? `<div class="detail-row"><span class="detail-label">已处理</span><span class="detail-value">${esc(decision.status)}${decision.actor ? ` · ${esc(decision.actor)}` : ''}${decision.reason ? ` · ${esc(decision.reason)}` : ''}</span></div>`
+    : '';
+  const materialLine = item.material_request_id
+    ? `<div class="detail-row"><span class="detail-label">资料请求</span><span class="detail-value">${esc(item.material_request_id)}${item.material_request_status ? ` · ${esc(item.material_request_status)}` : ''}</span></div>`
+    : '';
+  const batchLine = item.batch_id
+    ? `<div class="detail-row"><span class="detail-label">更新批次</span><span class="detail-value">${esc(item.batch_id)}${item.commit ? ` · ${esc(String(item.commit).slice(0, 8))}` : ''}${item.rollback_available ? ' · 可回滚' : ''}</span></div>`
+    : '';
+  const rollbackButton = item.batch_id && item.rollback_available
+    ? `<button type="button" class="btn sm reject" data-act="rollback" data-batch="${esc(item.batch_id)}">回滚这次更新</button>`
+    : '';
+  return `
+    <div class="card-header">
+      <div>
+        <div class="card-title">${esc(item.title || item.id)}</div>
+        <div class="card-subtitle">${esc(meta.hint)}</div>
+      </div>
+      <span class="badge ${meta.badge}">${esc(meta.label)}</span>
+    </div>
+    <div class="detail-rows">
+      <div class="detail-row"><span class="detail-label">条目</span><span class="detail-value">${esc(item.id)}</span></div>
+      <div class="detail-row"><span class="detail-label">对象页面</span><span class="detail-value">${esc(item.page_id || '—')}</span></div>
+      <div class="detail-row"><span class="detail-label">置信度</span><span class="detail-value">${item.confidence === null || item.confidence === undefined ? '—' : `${Math.round(Number(item.confidence) * 100)}%`}</span></div>
+      <div class="detail-row"><span class="detail-label">门禁</span><span class="detail-value">${esc(item.gate?.decision ?? '—')}</span></div>
+      <div class="detail-row"><span class="detail-label">处理时限</span><span class="detail-value">${esc(sla.due_at ?? '—')}${sla.hours_pending !== undefined ? ` · 已等待 ${Math.round(Number(sla.hours_pending))} 小时` : ''}</span></div>
+      ${batchLine}
+      ${materialLine}
+      ${decisionLine}
+    </div>
+    <div class="detail-impact">${esc(item.summary || '')}</div>
+    <div class="decision-reason-wrap">
+      <label for="decision-reason">处理说明 / 驳回原因</label>
+      <textarea id="decision-reason" rows="2" placeholder="驳回时必须填写原因；同意时选填"></textarea>
+    </div>
+    <div class="decision-actions">
+      ${actions.map((act) => `<button type="button" class="btn ${act === 'approve' ? 'approve' : act === 'reject' ? 'reject' : 'ghost'}" data-decision-act="${esc(act)}" data-decision-id="${esc(item.id)}">${esc(actionLabel[act] ?? act)}</button>`).join('')}
+      ${rollbackButton}
+    </div>
+  `;
+}
+
+function renderDecisionWindow() {
+  if (!app.data) return;
+  const counts = decisionCounts();
+  const all = decisionItems();
+  const statCards = [
+    { key: 'manual_decision_required', label: '待你决策' },
+    { key: 'auto_updated', label: '已自动更新（仅告知）' },
+    { key: 'still_missing', label: '仍缺资料' },
+  ];
+  $('#decision-stats').innerHTML = statCards.map((card) => `
+    <div class="gap-stat"><strong>${counts[card.key] ?? 0}</strong><span>${card.label}</span></div>
+  `).join('') + `<div class="gap-stat"><strong>${all.filter((item) => item.sla?.overdue).length}</strong><span>已超时</span></div>`;
+
+  const filters = [
+    { key: 'all', label: '全部' },
+    { key: 'manual_decision_required', label: '待你决策' },
+    { key: 'auto_updated', label: '已自动更新' },
+    { key: 'still_missing', label: '仍缺资料' },
+  ];
+  const diff = app.decision.gap_diff ?? null;
+  const notified = Array.isArray(app.decision.notifications) ? app.decision.notifications : [];
+  const autoItems = all.filter((item) => item.state === 'auto_updated');
+  const notifiedKeys = new Set(notified.filter((entry) => entry.kind === 'auto_updated').map((entry) => entry.object));
+  const pendingNotify = autoItems.filter((item) => !notifiedKeys.has(`auto:${item.id}:${item.batch_id ?? 'no-batch'}`)).length;
+  const diffText = diff
+    ? `本轮全量扫描：新增缺口 ${diff.new} · 持续 ${diff.persistent} · 已消除 ${diff.resolved}${diff.truncated ? '（本轮未扫完）' : ''}`
+    : '还没有全量扫描的差异记录，先跑一次「scan -- full」就能看到这轮缺口变化。';
+  const deprecations = Array.isArray(app.decision.rag_deprecations) ? app.decision.rag_deprecations : [];
+  const deprecationHint = deprecations.length
+    ? ` · 远程来源废止 ${deprecations.length} 条（建议按建议重跑 scan / ingest）`
+    : '';
+  $('#decision-gapdiff').innerHTML = [
+    `<span class="decision-diff">${esc(diffText + deprecationHint)}</span>`,
+    `<span class="decision-notify-badge">自动更新告知：已发 ${notified.filter((entry) => entry.kind === 'auto_updated').length} 条`,
+    pendingNotify ? ` · 待告知 ${pendingNotify}` : '',
+    '</span>',
+  ].join('');
+  $('#decision-filters').innerHTML = filters.map((filter) => {
+    const count = filter.key === 'all' ? all.length : all.filter((item) => item.state === filter.key).length;
+    return `<button type="button" class="queue-filter ${app.decisionFilter === filter.key ? 'active' : ''}" data-decision-filter="${filter.key}">${filter.label} ${count}</button>`;
+  }).join('');
+
+  const filtered = app.decisionFilter === 'all' ? all : all.filter((item) => item.state === app.decisionFilter);
+  if (!filtered.length) {
+    app.selectedDecision = null;
+    $('#decision-list').innerHTML = '<div class="queue-empty">当前筛选下没有条目。</div>';
+    $('#decision-detail').innerHTML = decisionDetailHtml(null);
+    return;
+  }
+  if (!filtered.some((item) => item.id === app.selectedDecision)) app.selectedDecision = filtered[0].id;
+  const selected = filtered.find((item) => item.id === app.selectedDecision) ?? filtered[0];
+  $('#decision-list').innerHTML = filtered.map(decisionItemRow).join('');
+  $('#decision-detail').innerHTML = decisionDetailHtml(selected);
+}
+
+async function refreshDecisionWindow() {
+  try {
+    app.decision = await api('/api/decision-window');
+  } catch {
+    app.decision = null;
+  }
+  renderDecisionWindow();
+  renderNav();
+}
+
+async function actOnDecision(itemId, action) {
+  const reasonNode = $('#decision-reason');
+  const reason = reasonNode ? reasonNode.value.trim() : '';
+  if (action === 'reject' && !reason) {
+    toast('驳回必须填写原因', 'err');
+    reasonNode?.focus();
+    return;
+  }
+  try {
+    const result = await api(`/api/decision-window/items/${encodeURIComponent(itemId)}/action`, {
+      method: 'POST',
+      body: JSON.stringify({ action, reason: reason || null }),
+    });
+    const effect = result?.effect ?? {};
+    const extra = effect.material_request_id
+      ? `，资料请求 ${effect.material_request_id}`
+      : effect.batch_id
+        ? `，批次 ${effect.batch_id}`
+        : '';
+    toast(`已处理：${itemId}${extra}`);
+    app.decisionReason = '';
+    await refreshDecisionWindow();
+  } catch (error) {
+    toast(`处理失败：${error.message}`, 'err');
+  }
+}
+
+async function notifyAutoUpdatesFromUi() {
+  try {
+    const result = await api('/api/decision-window/notify-auto-updates', { method: 'POST', body: JSON.stringify({}) });
+    const count = Array.isArray(result?.notified) ? result.notified.length : 0;
+    toast(count ? `已告知 ${count} 条自动更新` : '没有新的自动更新需要告知');
+    await refreshDecisionWindow();
+  } catch (error) {
+    toast(`告知失败：${error.message}`, 'err');
+  }
+}
+
 function renderQueryCard() {
   const result = app.queryResult;
   let body = '<div class="schedule-note">在沙箱里验证检索效果；命中率来自 24 条冻结查询。</div>';
@@ -1409,6 +1620,8 @@ function switchView(view, navKey = null) {
     filterReset = true;
   } else if (view === 'evolution' && !['history-git', 'history-schedule'].includes(app.nav)) {
     app.nav = 'history-git';
+  } else if (view === 'decision' && app.nav !== 'decision-window') {
+    app.nav = 'decision-window';
   }
   if (filterReset || navKey === 'gaps-report') {
     app.opFilter = null;
@@ -1430,6 +1643,7 @@ function navigateTo(navKey) {
   renderFunnel();
   renderAtlas();
   renderGapReport();
+  renderDecisionWindow();
   renderNav();
   applyView();
   $('#sidebar')?.classList.remove('open');
@@ -1449,6 +1663,7 @@ function renderAll() {
   renderAtlas();
   renderEvolution();
   renderGapReport();
+  renderDecisionWindow();
   applyView();
 }
 
@@ -1460,6 +1675,7 @@ async function refresh() {
     ]);
     app.data = data;
     app.schedule = schedule;
+    app.decision = await api('/api/decision-window').catch(() => null);
     renderAll();
   } catch (error) {
     toast(`刷新失败：${error.message}`, 'err');
@@ -1750,6 +1966,41 @@ document.addEventListener('click', async (event) => {
     renderGapReport();
     return;
   }
+  const decisionFilterNode = event.target.closest('[data-decision-filter]');
+  if (decisionFilterNode) {
+    app.decisionFilter = decisionFilterNode.dataset.decisionFilter;
+    renderDecisionWindow();
+    applyView();
+    return;
+  }
+  const decisionNode = event.target.closest('[data-decision]');
+  if (decisionNode) {
+    app.selectedDecision = decisionNode.dataset.decision;
+    if (app.view !== 'decision') {
+      app.nav = 'decision-window';
+      app.view = 'decision';
+      history.replaceState(null, '', '#decision-window');
+    }
+    renderDecisionWindow();
+    applyView();
+    return;
+  }
+  const decisionActNode = event.target.closest('[data-decision-act]');
+  if (decisionActNode) {
+    const act = decisionActNode.dataset.decisionAct;
+    const id = decisionActNode.dataset.decisionId;
+    if (act === 'modify') {
+      const candidate = candidateById(id);
+      if (!candidate) {
+        toast('该条目无法直接修改，请改选其它处理方式', 'warn');
+        return;
+      }
+      openModify(candidate);
+      return;
+    }
+    await actOnDecision(id, act);
+    return;
+  }
   const queueItemNode = event.target.closest('[data-candidate]');
   if (queueItemNode) {
     app.selectedCandidate = queueItemNode.dataset.candidate;
@@ -1841,8 +2092,9 @@ $('#note-page')?.addEventListener('change', (event) => {
 
 $('#refresh-btn')?.addEventListener('click', () => refresh());
 $('#apply-btn')?.addEventListener('click', () => writeApproved());
-$('#scan-btn')?.addEventListener('click', () => runScan());
-$('#modify-cancel')?.addEventListener('click', () => $('#modify-dialog').close());
+  $('#scan-btn')?.addEventListener('click', () => runScan());
+  $('#decision-notify-btn')?.addEventListener('click', () => notifyAutoUpdatesFromUi());
+  $('#modify-cancel')?.addEventListener('click', () => $('#modify-dialog').close());
 $('#modify-save')?.addEventListener('click', () => saveModified());
 $('#mobile-menu-btn')?.addEventListener('click', () => $('#sidebar')?.classList.toggle('open'));
 

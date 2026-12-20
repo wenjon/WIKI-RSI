@@ -47,6 +47,40 @@ export function validateSchedule(schedule) {
   if (!Number.isInteger(schedule.preview_count) || schedule.preview_count < 1 || schedule.preview_count > 20) {
     addError(errors, 'preview_count 必须是 1 到 20 的整数');
   }
+  // v0.9 全量扫描配置（可选字段，缺省视为未启用，不影响既有三层任务校验）
+  if (schedule.full_scan !== undefined && schedule.full_scan !== null) {
+    const full = schedule.full_scan;
+    if (typeof full !== 'object' || Array.isArray(full)) {
+      addError(errors, 'full_scan 必须是对象');
+    } else {
+      if (typeof full.enabled !== 'boolean') addError(errors, 'full_scan.enabled 必须是布尔值');
+      if (!TRIGGERS.has(full.trigger)) addError(errors, `full_scan 未知 trigger: ${full.trigger}`);
+      if (full.trigger === 'daily' || full.trigger === 'weekly') {
+        if (!parseLocalTime(full.local_time)) addError(errors, 'full_scan.local_time 必须是 HH:MM');
+      }
+      if (full.trigger === 'weekly' && !WEEKDAYS.has(full.by_day)) {
+        addError(errors, 'full_scan.by_day 必须是 SUN..SAT');
+      }
+      if (Number.isFinite(full.shard_size) && (!Number.isInteger(full.shard_size) || full.shard_size < 1)) {
+        addError(errors, 'full_scan.shard_size 必须是正整数');
+      }
+      if (Number.isFinite(full.concurrency) && (!Number.isInteger(full.concurrency) || full.concurrency < 1)) {
+        addError(errors, 'full_scan.concurrency 必须是正整数（轻量级部署固定为 1）');
+      }
+      if (Number.isFinite(full.lock_minutes) && full.lock_minutes <= 0) {
+        addError(errors, 'full_scan.lock_minutes 必须是正数');
+      }
+      const budget = full.budget;
+      if (budget !== undefined) {
+        if (!budget || typeof budget !== 'object') addError(errors, 'full_scan.budget 必须是对象');
+        else {
+          if (!isFinitePositive(budget.max_pages)) addError(errors, 'full_scan.budget.max_pages 必须是正数');
+          if (!isFinitePositive(budget.max_minutes)) addError(errors, 'full_scan.budget.max_minutes 必须是正数');
+          if (!isFiniteNonNegative(budget.max_llm_calls)) addError(errors, 'full_scan.budget.max_llm_calls 必须是非负数');
+        }
+      }
+    }
+  }
   if (!Array.isArray(schedule.jobs) || schedule.jobs.length === 0) {
     addError(errors, 'jobs 必须是非空数组');
     return { valid: errors.length === 0, errors };
@@ -259,11 +293,39 @@ export function planSchedule(schedule, now = new Date(), count = 3) {
       event_driven: false,
     });
   }
+  // v0.9 全量扫描作为独立计划条目输出，便于控制台观测每日兜底时段。
+  const full = fullScanConfig(schedule);
+  if (full && full.enabled) {
+    const nextRuns = [];
+    let cursor = nowDate;
+    for (let i = 0; i < requested; i++) {
+      const next = nextRunForJob(full, cursor, schedule.timezone);
+      if (!next) break;
+      nextRuns.push(next.toISOString());
+      cursor = new Date(next.getTime() + 1000);
+    }
+    jobs.push({
+      id: 'full_scan',
+      tier: 'full',
+      trigger: full.trigger,
+      enabled: full.enabled,
+      scope: 'full-scan',
+      requires_llm: false,
+      budget: full.budget,
+      shard_size: full.shard_size,
+      concurrency: full.concurrency,
+      lock_minutes: full.lock_minutes,
+      next_run: nextRuns[0] ?? null,
+      next_runs: nextRuns,
+      event_driven: false,
+    });
+  }
   return {
     generated_at: nowDate.toISOString(),
     mode: schedule.mode,
     timezone: schedule.timezone,
     preview_count: requested,
+    full_scan: full,
     jobs,
   };
 }
@@ -271,6 +333,29 @@ export function planSchedule(schedule, now = new Date(), count = 3) {
 export function readScheduleFile(workDir) {
   const raw = readJson(workPaths(workDir).schedule);
   return raw?.schedule ?? null;
+}
+
+/**
+ * 归一化全量扫描配置：合并默认值；未配置时返回 null（视为未启用）。
+ */
+export function fullScanConfig(schedule) {
+  // 兼容 v0.8 及更早工作区：缺少 full_scan 字段时回落到默认每日兜底配置。
+  const raw = schedule ? schedule.full_scan ?? DEFAULT_SCHEDULE.full_scan : null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  return {
+    enabled: raw.enabled !== false,
+    trigger: raw.trigger ?? 'daily',
+    local_time: raw.local_time ?? '04:10',
+    by_day: raw.by_day ?? null,
+    shard_size: raw.shard_size ?? 20,
+    concurrency: raw.concurrency ?? 1,
+    lock_minutes: raw.lock_minutes ?? 30,
+    budget: {
+      max_pages: raw.budget?.max_pages ?? 200,
+      max_minutes: raw.budget?.max_minutes ?? 10,
+      max_llm_calls: raw.budget?.max_llm_calls ?? 0,
+    },
+  };
 }
 
 export { DEFAULT_SCHEDULE };

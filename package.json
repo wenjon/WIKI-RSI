@@ -1,9 +1,9 @@
 {
   "name": "wiki-rsi",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
-  "description": "LLM Wiki RSI v0.8 - 企业级自维护与外接指引驱动的自递归知识库智能体",
+  "description": "LLM Wiki RSI v0.9 - 企业级知识工作流：双角色、查询门户、全量扫描、决策窗口、资料补充与联合知识库",
   "engines": {
     "node": ">=18"
   },
@@ -25,6 +25,6 @@
     "sync": "node src/commands/sync.mjs",
     "guideline": "node src/commands/guideline.mjs",
     "agent": "node src/commands/agent.mjs",
-    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs"
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs tests/v09-joint.test.mjs tests/v09-portal.test.mjs tests/v09-decision.test.mjs tests/v09-workflow.test.mjs"
   }
 }

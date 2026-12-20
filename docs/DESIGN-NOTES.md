@@ -1,4 +1,4 @@
-# Wiki RSI v0.1 / v0.2 / v0.3 / v0.4 / v0.5 / v0.6 / v0.7 / v0.8 设计速读
+# Wiki RSI v0.1–v0.9 设计速读
 
 > 完整设计在 [OpenSpec v0.1 变更](../openspec/changes/wiki-rsi-v0-1/design.md)、[v0.2 回归预检变更](../openspec/changes/wiki-rsi-v0-2-regression-gate/design.md)、[v0.3 扫描计划变更](../openspec/changes/wiki-rsi-v0-3-scan-schedule/design.md)、[v0.4 交互捕获变更](../openspec/changes/wiki-rsi-v0-4-interaction-capture/design.md) 与 [v0.5 事实递归变更](../openspec/changes/wiki-rsi-v0-5-fact-recursion/design.md)。这份文档用大白话解释系统怎么运转、每个关键数字怎么来的、为什么这样取舍。
 
@@ -256,9 +256,23 @@ v0.5–v0.7 解决了"事实、策略、结构"三层递归，但整个系统还
 
 边界：LLM 与外部网络全部是可选能力，未配置时默认完全离线；`schedule.mode` 仍默认 `manual`，agent 不会自动启动；不做多租户、远程 Git、外部聊天渠道或生产级模型网关（沿用架构图演进方向，本轮不做）；高风险候选默认仍必须人工，只有指引明确授权且置信度达标才可自动审批并留痕。
 
-## 17. v0.1–v0.8 的取舍与已知问题
+## 17. 企业知识工作流（v0.9）
 
-**做了**：确定性检测、结构化提案、按操作组合的确定性门禁、三态审核、批次 Git、回滚、评测、分组侧栏治理控制台、回归预检、默认手动的扫描计划与执行记录、交互日志、实时缺口、备注候选与缺口报告、v0.5 事实账本/可插拔抽取器/确定性对账/受管区块投影/摄入批次回滚、v0.6 宪法层/冻结验证集/严格提升策略生命周期与运行期接入、v0.7 派生结构视图/完整性校验/幂等重建/批次回滚、v0.8 可选 LLM 适配层/外部来源同步/外接指引动态策略/企业混合问答/自递归闭环、81 个测试。
+v0.8 让系统能自驱动，但入口仍然只有治理控制台：业务用户查不了、补不了；系统用户被「该不该替换」的决策淹没；缺资料时没有从「发现缺口」到「资料回传并入库」的闭环。v0.9 不新增事实源、不改治理链路，只补**角色、入口与协作**三层。
+
+- **双角色（`enterprise-roles`）。** `business`（知识 Owner）能查、能补料、能认领；`system`（系统用户）能扫、能审、能应用、能回滚、能替换远程内容。角色来自 `.work/state/users.json`，未登记 actor 回落 `default_role`（默认 `system`），既有 CLI 与测试不受影响。所有治理动作带 `actor` + `role` 写审计；越权返回 `403 FORBIDDEN_ROLE`。默认 `system` 是给既有路径留的兼容后门，生产必须显式配置。
+- **业务查询门户（`query-hmi`）。** `GET /portal` 是独立页面，所有用户都能查全量 Wiki，默认 `llm=0` 纯本地检索；每轮结果旁可直接发起资料补充。门户只渲染查与补，不渲染任何治理控件；控制台 `/` 保持系统用户专用。
+- **全量扫描（`full-scan`）。** 每天定时 1 次 + 手动触发，串行分片（`shard_size 20`、`concurrency 1`）、每片落检查点、`--resume` 跳过「已完成且页哈希未变」的分片；时间窗口与页数预算超出时写 `stop_reason` 并置 `truncated`，不假装扫完。锁过期可接管并记录 `lock_takeover.reason`。完整扫描全量替换 `gaps.json`，部分扫描合并，`gap_diff` 区分 new / persistent / resolved。
+- **决策窗口（`decision-window`）。** 三类状态 `auto_updated` / `manual_decision_required` / `still_missing` 只在单一投影里定义，控制台与 API 读同一份。门禁通过 + 回归无退化 + 置信度达阈值 → 自动写入**仅告知**；其余进决策窗口，`approve` / `reject`（强制原因）/ `modify` / `request-material` / `ignore` 五类动作。驳回已自动写入的条目会自动批量回滚并返回批次号。
+- **资料补充（`business-user-material-request`）。** 状态机 `requested → notified → uploaded → validating → linked → closed`（任意阶段可 `cancelled`）。上传限 `docx/md/pptx/pdf/xlsx`、≤ 20 MB，服务端校验扩展名、大小、魔数、SHA-256，隔离存到 `.work/uploads/<request_id>/`；只做技术校验，内容正确性靠后续扫描发现。系统用户可代发起，业务视角与系统视角列表隔离。
+- **联合知识库（`joint-knowledge-base`）。** 远程 RAG 原文证据层 + 本地 SAG 结构化索引层，检索融合、统一引用并标注来源。远程替换优先 API，不可用时人工替换并记录 `fallback_reason`；无论哪条路径，进入本地后都必须走 `sync → ingest → 候选 → 审核 → Git`。联合查询日志脱敏，只落问题哈希与计数。
+- **通知与时限（并入 `decision-window` / `material-request` 规格）。** 邮件必选、IM 具备时启用；超时提醒、升级、认领、SLA 全流程落 `.work/state/notifications.jsonl`，话术平白，回答「要做什么 / 何时截止 / 不做会怎样」。
+
+边界：角色是文件配置不是账号体系，`x-wiki-actor` 可伪造，仅供本机演示；**不做部门 / 车型 / 保密等级隔离**，门户开放全量范围；通知默认只记日志、不真发邮件；远程 RAG 的 API 侧需要真实对端，未配置时一律走人工替换；上传内容不做人工审核。
+
+## 18. v0.1–v0.9 的取舍与已知问题
+
+**做了**：确定性检测、结构化提案、按操作组合的确定性门禁、三态审核、批次 Git、回滚、评测、分组侧栏治理控制台、回归预检、默认手动的扫描计划与执行记录、交互日志、实时缺口、备注候选与缺口报告、v0.5 事实账本/可插拔抽取器/确定性对账/受管区块投影/摄入批次回滚、v0.6 宪法层/冻结验证集/严格提升策略生命周期与运行期接入、v0.7 派生结构视图/完整性校验/幂等重建/批次回滚、v0.8 可选 LLM 适配层/外部来源同步/外接指引动态策略/企业混合问答/自递归闭环、v0.9 双角色与审计守卫/业务查询门户/全量扫描分片与检查点/决策窗口三类状态/资料补充状态机与上传校验/远程 RAG 替换与降级/联合召回与脱敏日志。
 
 **没做/刻意不做**：
 
@@ -271,13 +285,14 @@ v0.5–v0.7 解决了"事实、策略、结构"三层递归，但整个系统还
 - 不做增量索引（14 页规模用全量重建更简单）。
 - 不做策略在线学习、多参数组合搜索、远程策略分发或外部 LLM 调参；策略自动探索只覆盖单参数邻域并依赖冻结验证集严格提升。
 - 不做结构视图写回 wiki、LLM 综述、图数据库或自动定时重建；结构层只做确定性派生展示。
+- v0.9 不做真实账号体系、SSO、部门 / 车型 / 保密等级隔离、真实邮件与 IM 投递、上传内容人工审核；远程 RAG 的 API 侧依赖外部服务，未配置时只能人工替换。
 - LLM 输出不稳定 → 引文必须过确定性校验、预算熔断、无源即降级；外部源内容不可信 → 仍需走 ingest 版本生效与门禁，指引只能突破白名单规则。
 - 自动通过策略是演示值，不是生产策略；高风险候选始终必须人工。
 - UI 无 CSRF/鉴权，仅供本机使用。
 
 **已知误报**：未来版本提醒 1 条；设计上保留，用来展示门禁价值。
 
-## 18. 如何验证
+## 19. 如何验证
 
 ```bash
 npm test
@@ -293,6 +308,9 @@ npm run policy -- propose --auto
 npm run structure -- build
 npm run structure -- status
 npm run structure -- verify
+npm run scan -- full                            # 全量扫描（可 --resume 续扫）
+curl http://127.0.0.1:8787/portal              # 业务用户查询门户（需先 npm run serve）
+curl http://127.0.0.1:8787/api/decision-window  # 决策窗口投影
 openspec validate wiki-rsi-v0-1 --strict
 openspec validate wiki-rsi-v0-2-regression-gate --strict
 openspec validate wiki-rsi-v0-3-scan-schedule --strict
@@ -301,12 +319,13 @@ openspec validate wiki-rsi-v0-5-fact-recursion --strict
 openspec validate wiki-rsi-v0-6-policy-recursion --strict
 openspec validate wiki-rsi-v0-7-structure-recursion --strict
 openspec validate wiki-rsi-v0-8-enterprise-agent --strict
+openspec validate wiki-rsi-v0-9-enterprise-knowledge-workflow --strict
 openspec validate --all --strict
 ```
 
 测试覆盖：frontmatter 往返、中文分词、BM25、14 页加载与 2 条断链、24 条查询基线、15 条缺口与 14 条真值匹配、候选/门禁/三态审核、应用 16 页、连续两批回滚与重新应用、回归判定/阻断/放行、BOM 策略与缺基线策略、HTTP 控制台 API 与报告自动刷新、默认手动/计划纯函数/扫描锁/预算/增量/热加载/CLI、交互日志、低置信度缺口去重、追问上下文、备注候选、`APPEND_SECTION` 应用和交互 HTTP 闭环，v0.5 的账本初始化与旧工作区补建、rule/llm 抽取与无元数据回退、哈希幂等与未来版本过滤、六类决策与三级优先级、伪造引文/未知实体/路径越界拒绝、dry-run、受管区块人工正文与 frontmatter 保护、缺页草稿页、摄入批次回滚、查询 claim 引用与 CLI 参数校验，以及 v0.6 的宪法层初始化/篡改拦截/越界配置拒绝、冻结验证集校验和与默认基线评估、严格提升与安全违规拒绝、策略生命周期与 Git 批次回滚、自动探索保守选择、验证集篡改阻断、运行期查询/审核/门禁/备注阈值生效与高风险强制人工、策略 CLI；v0.7 的空账本结构构建、摄入后 Claim 与争议/失效状态展示、领域与社区确定性、受管边界、幂等重建、篡改校验与修复、结构批次回滚、CLI，以及构建不改变 wiki 页面与查询/检测基线的隔离断言；v0.8 的 LLM 适配与预算熔断、外部同步器（mock IMA/URL/本地去重版本递增）、外接指引与 TCB、混合问答溯源与无源降级、自递归闭环端到端收敛。
 
-## 19. 后续版本建议
+## 20. 后续版本建议
 
 1. **v0.2 已完成**：回归预检、策略外置、阻断审计。
 2. **v0.3 已完成**：默认手动的扫描计划、热加载、锁、运行记录、预算截断。

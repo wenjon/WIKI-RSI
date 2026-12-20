@@ -17,12 +17,36 @@ import { fileAt, head, log as gitLog } from '../lib/git.mjs';
 import { parseArgs } from '../lib/cli.mjs';
 import { createScheduler } from '../lib/scheduler.mjs';
 import { loadSchedule, planSchedule } from '../lib/schedule.mjs';
-import { readScanRuns, runScan } from '../lib/scanner.mjs';
+import { readFullScanCheckpoint, readLatestGapDiff, readScanRuns, runFullScan, runScan } from '../lib/scanner.mjs';
 import { buildGapReport, readInteractions, readLiveGaps, recordInteraction } from '../lib/interactions.mjs';
 import { syncExternalSources } from '../lib/connectors.mjs';
 import { applyOnlineGuideline, loadEffectiveEnterprisePolicy } from '../lib/guideline-policy.mjs';
 import { agentQuery } from '../lib/agent-query.mjs';
 import { runEnterpriseAgentLoop, readAgentRuns } from '../lib/agent-loop.mjs';
+import { ingestAll } from '../lib/ingest.mjs';
+import { auditAction, identityView, requireSystemRole, resolveRole } from '../lib/users.mjs';
+import {
+  loadRagConfig,
+  saveRagConfig,
+  manualReplace,
+  replaceRemoteContent,
+  deprecateRemoteContent,
+  readRagDeprecations,
+  RAG_CONTENT_CLASSES,
+} from '../lib/rag-connector.mjs';
+import { jointQuery, readJointQueries } from '../lib/joint-query.mjs';
+import { buildDecisionWindow, applyDecisionAction, DECISION_ACTIONS } from '../lib/decision-window.mjs';
+import {
+  createMaterialRequest,
+  getMaterialRequest,
+  listMaterialRequests,
+  uploadMaterial,
+  linkMaterial,
+  cancelMaterialRequest,
+  ALLOWED_EXTENSIONS,
+  MAX_UPLOAD_BYTES,
+} from '../lib/material-request.mjs';
+import { readNotifications, escalateDueNotifications, notifyAutoUpdated, notificationConfig, saveNotificationConfig } from '../lib/notify.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(HERE, '..', 'ui');
@@ -33,7 +57,7 @@ const host = '127.0.0.1';
 
 ensureWork(workDir, { reset: false });
 const p = workPaths(workDir);
-const scheduler = createScheduler({ workDir });
+const scheduler = createScheduler({ workDir, enableFullScan: true });
 try {
   scheduler.start();
 } catch (error) {
@@ -58,13 +82,16 @@ function sendJson(res, status, value) {
   res.end(body);
 }
 
-function readBody(req) {
+// v0.9：上传资料（base64 JSON）需要比普通请求更大的体积上限，仅上传路由放宽。
+const MAX_JSON_BODY_BYTES = 40 * 1024 * 1024;
+
+function readBody(req, { maxBytes = 1_000_000 } = {}) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
       size += chunk.length;
-      if (size > 1_000_000) {
+      if (size > maxBytes) {
         reject(new Error('请求体过大'));
         req.destroy();
         return;
@@ -83,9 +110,9 @@ function readBody(req) {
   });
 }
 
-async function parseBody(req, res) {
+async function parseBody(req, res, options = {}) {
   try {
-    const body = await readBody(req);
+    const body = await readBody(req, options);
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       throw new Error('请求体必须是 JSON 对象');
     }
@@ -94,6 +121,111 @@ async function parseBody(req, res) {
     sendJson(res, 400, { error: error.message });
     return null;
   }
+}
+
+/**
+ * 6.4 内容校验靠扫描：把已上传的资料接进既有 sync → ingest → scan 链路。
+ * - 文本类资料（md/txt/markdown）暂存到 state/staging 后走外部源同步，再抽取入账并跑一次夜间扫描；
+ * - docx/pptx/pdf/xlsx 等二进制资料先原样留在隔离目录，等外部解析后再入库（不伪造抽取结果）；
+ * - 任一步失败都如实记录在 steps 里，不阻断状态回写。
+ */
+async function ingestUploadedMaterial(targetWorkDir, request) {
+  const upload = request?.upload ?? null;
+  const stored = upload?.stored_path ?? upload?.relative_path ?? null;
+  if (!stored) {
+    return {
+      sync_result: { ok: false, detail: '上传记录里没有文件路径' },
+      ingest_result: null,
+      steps: [{ name: 'sync', ok: false, detail: '上传记录里没有文件路径，无法进入知识库' }],
+    };
+  }
+  const absolute = path.isAbsolute(stored) ? stored : path.join(targetWorkDir, stored);
+  if (!fs.existsSync(absolute)) {
+    return {
+      sync_result: { ok: false, detail: '上传文件已不存在，可能已被清理' },
+      ingest_result: null,
+      steps: [{ name: 'sync', ok: false, detail: `上传文件已不存在：${stored}` }],
+    };
+  }
+  const extension = path.extname(absolute).toLowerCase();
+  const textExtensions = new Set(['.md', '.markdown', '.txt']);
+  const steps = [];
+  if (!textExtensions.has(extension)) {
+    return {
+      sync_result: { ok: false, skipped: true, reason: 'binary_format_requires_extraction' },
+      ingest_result: null,
+      steps: [
+        { name: 'sync', ok: false, skipped: true, detail: `资料是 ${extension || '未知'} 二进制格式，已原样保存在隔离目录，需先转成可解析文本再入库` },
+        { name: 'ingest', ok: false, skipped: true, detail: '未产生可抽取文本，本次未入库' },
+      ],
+    };
+  }
+
+  const stagingRoot = path.join(targetWorkDir, 'state', 'staging');
+  fs.mkdirSync(stagingRoot, { recursive: true });
+  const stagingDir = fs.mkdtempSync(path.join(stagingRoot, 'material-'));
+  const stagedName = path.basename(absolute);
+  fs.copyFileSync(absolute, path.join(stagingDir, stagedName));
+
+  let syncResult;
+  let syncStep;
+  try {
+    const synced = await syncExternalSources(targetWorkDir, {
+      sources: [{ type: 'local', path: stagingDir, title: request.title, authority: 'internal' }],
+      today: new Date().toISOString().slice(0, 10),
+      now: new Date().toISOString(),
+    });
+    const syncedDocs = Array.isArray(synced?.synced) ? synced.synced : [];
+    const errors = Array.isArray(synced?.errors) ? synced.errors : [];
+    const skipped = Array.isArray(synced?.skipped) ? synced.skipped : [];
+    syncResult = {
+      ok: errors.length === 0,
+      synced: syncedDocs.map((doc) => ({ doc_id: doc.doc_id, title: doc.title ?? null, path: doc.path ?? null })),
+      skipped,
+      errors,
+    };
+    syncStep = {
+      name: 'sync',
+      ok: errors.length === 0,
+      detail: syncedDocs.length
+        ? `已同步入库 ${syncedDocs.map((doc) => doc.doc_id).join('、')}`
+        : `同步完成但没有产生新文档${skipped.length ? `（内容未变化：${skipped.map((doc) => doc.doc_id).join('、')}）` : ''}`,
+    };
+    if (errors.length) syncStep.detail += `；错误：${errors.map((entry) => entry.error).join('、')}`;
+  } catch (error) {
+    syncResult = { ok: false, error: error.message };
+    syncStep = { name: 'sync', ok: false, detail: `同步失败：${error.message}` };
+  }
+  steps.push(syncStep);
+
+  let ingestResult = null;
+  let ingestStep;
+  try {
+    const ingested = await ingestAll(targetWorkDir);
+    ingestResult = { ok: true, summary: ingested?.summary ?? null };
+    ingestStep = {
+      name: 'ingest',
+      ok: true,
+      detail: `入库完成：处理 ${ingested?.summary?.total ?? 0} 篇，更新 ${ingested?.summary?.ingested ?? 0} 篇，跳过 ${ingested?.summary?.skipped ?? 0} 篇`,
+    };
+  } catch (error) {
+    ingestStep = { name: 'ingest', ok: false, detail: `入库失败：${error.message}` };
+  }
+  steps.push(ingestStep);
+
+  let scanStep;
+  try {
+    const scanned = runScan(targetWorkDir, { tier: 'nightly', trigger: 'manual', now: new Date() });
+    scanStep = {
+      name: 'scan',
+      ok: scanned?.status === 'success',
+      detail: `扫描状态 ${scanned?.status ?? 'unknown'}：扫描 ${scanned?.pages_scanned ?? 0} 个页面，发现 ${scanned?.gaps_detected ?? 0} 个缺口，生成 ${scanned?.candidates_created ?? 0} 个候选`,
+    };
+  } catch (error) {
+    scanStep = { name: 'scan', ok: false, detail: `扫描失败：${error.message}` };
+  }
+  steps.push(scanStep);
+  return { sync_result: syncResult, ingest_result: ingestResult, steps };
 }
 
 function buildState() {
@@ -228,8 +360,23 @@ function buildCandidateDiff(workDir, candidate) {
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/health') {
-    return sendJson(res, 200, { ok: true, version: '0.8.0', head: head(workDir), work_dir: workDir, port });
+    return sendJson(res, 200, { ok: true, version: '0.9.0', head: head(workDir), work_dir: workDir, port, portal: `http://${host}:${port}/portal` });
   }
+  // v0.9 双角色：请求方身份（比赛阶段由 query/header 指定，缺省为配置 default_role = system）
+  const actorId = req.headers['x-wiki-actor'] ?? url.searchParams.get('actor') ?? null;
+  if (req.method === 'GET' && route === '/api/whoami') {
+    return sendJson(res, 200, identityView(workDir, actorId));
+  }
+  // 治理动作守卫：默认 system 角色，故 v0.1–v0.8 既有调用路径行为不变。
+  const guardGovernance = (action) => {
+    try {
+      requireSystemRole(workDir, actorId, action);
+      return true;
+    } catch (error) {
+      sendJson(res, 403, { error: error.message, code: error.code ?? 'FORBIDDEN_ROLE' });
+      return false;
+    }
+  };
   if (req.method === 'GET' && route === '/api/state') {
     return sendJson(res, 200, buildState());
   }
@@ -240,6 +387,7 @@ async function handleApi(req, res, url) {
     });
   }
   if (req.method === 'POST' && route === '/api/agent/run') {
+    if (!guardGovernance('agent.run')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -257,6 +405,7 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'POST' && route === '/api/sync') {
+    if (!guardGovernance('sync.run')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -270,6 +419,7 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'POST' && route === '/api/guideline/apply') {
+    if (!guardGovernance('guideline.apply')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -290,6 +440,17 @@ async function handleApi(req, res, url) {
     const question = (url.searchParams.get('q') ?? '').trim();
     if (!question) return sendJson(res, 400, { error: '缺少查询参数 q' });
     const useLlm = url.searchParams.get('llm') !== '0';
+    // v0.9：joint=1 时走联合召回，引用带 remote/local 来源标注；默认仍为纯本地行为。
+    if (url.searchParams.get('joint') === '1') {
+      const joint = await jointQuery(workDir, question, { useLlm });
+      return sendJson(res, 200, {
+        ...joint,
+        sources: {
+          remote: joint.citations.filter((c) => c.source === 'remote').length,
+          local: joint.citations.filter((c) => c.source === 'local').length,
+        },
+      });
+    }
     const result = await agentQuery(workDir, question, { useLlm });
     return sendJson(res, 200, result);
   }
@@ -315,6 +476,7 @@ async function handleApi(req, res, url) {
     });
   }
   if (req.method === 'POST' && route === '/api/scan') {
+    if (!guardGovernance('scan.full')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -327,6 +489,35 @@ async function handleApi(req, res, url) {
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
     }
+  }
+  // v0.9 全量扫描：手动触发（系统用户），支持从检查点续扫。
+  if (req.method === 'POST' && route === '/api/scan/full') {
+    if (!guardGovernance('scan.full')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const record = runFullScan(workDir, {
+        trigger: body.trigger ?? 'manual',
+        resume: Boolean(body.resume),
+        shardSize: body.shard_size ?? body.shardSize ?? null,
+        maxPages: body.max_pages ?? body.maxPages ?? null,
+        maxMinutes: body.max_minutes ?? null,
+        now: new Date(),
+      });
+      auditAction(workDir, {
+        actor: actorId,
+        action: 'scan.full',
+        object: record.run_id,
+        result: record.status,
+        detail: { stop_reason: record.stop_reason, truncated: record.truncated },
+      });
+      return sendJson(res, 200, { ok: record.status === 'success', record });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/scan/full/checkpoint') {
+    return sendJson(res, 200, { checkpoint: readFullScanCheckpoint(workDir) });
   }
   if (req.method === 'GET' && route === '/api/query') {
     const question = (url.searchParams.get('q') ?? '').trim();
@@ -353,6 +544,8 @@ async function handleApi(req, res, url) {
         page_id: body.page_id ?? null,
         parent_id: body.parent_id ?? null,
         actor: body.actor ?? '工程师',
+        verdict: body.verdict ?? null,
+        comment: body.comment ?? null,
       });
       return sendJson(res, 200, { ok: true, ...result });
     } catch (error) {
@@ -360,9 +553,11 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'GET' && route === '/api/gap-report') {
-    return sendJson(res, 200, { gaps: buildGapReport(workDir) });
+    // v0.9（4.5）：缺口报告同时带上最近一次成功全量扫描的差异（新增/持续/已消除）。
+    return sendJson(res, 200, { gaps: buildGapReport(workDir), gap_diff: readLatestGapDiff(workDir) });
   }
   if (req.method === 'POST' && route === '/api/review') {
+    if (!guardGovernance('candidate.review')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -380,6 +575,7 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'POST' && route === '/api/apply') {
+    if (!guardGovernance('candidate.apply')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -392,6 +588,7 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'POST' && route === '/api/rollback') {
+    if (!guardGovernance('batch.rollback')) return;
     const body = await parseBody(req, res);
     if (!body) return;
     try {
@@ -419,12 +616,347 @@ async function handleApi(req, res, url) {
       return sendJson(res, 400, { error: error.message });
     }
   }
+  // ---- v0.9 联合知识库：远程 RAG 替换（优先 API，不可用降级人工）----
+  if (req.method === 'GET' && route === '/api/rag/config') {
+    const config = loadRagConfig(workDir);
+    return sendJson(res, 200, { ok: true, config, content_classes: RAG_CONTENT_CLASSES, fallbacks: config.fallbacks ?? [] });
+  }
+  if (req.method === 'POST' && route === '/api/rag/config') {
+    if (!guardGovernance('rag.config')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const config = saveRagConfig(workDir, body);
+      auditAction(workDir, { actor: actorId, action: 'rag.config', object: 'state/rag-sources.json', result: 'ok' });
+      return sendJson(res, 200, { ok: true, config });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/rag/replace') {
+    if (!guardGovernance('rag.replace')) return;
+    const body = await parseBody(req, res, { maxBytes: MAX_JSON_BODY_BYTES });
+    if (!body) return;
+    try {
+      const result = await replaceRemoteContent(workDir, {
+        contentClass: body.content_class ?? 'page',
+        items: Array.isArray(body.items) ? body.items : [],
+        filename: body.filename ?? null,
+        content: body.content ?? null,
+        title: body.title ?? null,
+        authority: body.authority ?? 'internal',
+      });
+      auditAction(workDir, {
+        actor: actorId,
+        action: 'rag.replace',
+        object: body.content_class ?? 'page',
+        result: result.ok ? 'ok' : 'failed',
+        detail: { mode: result.mode, fallback_reason: result.fallback_reason ?? null },
+      });
+      return sendJson(res, 200, {
+        ok: result.ok,
+        mode: result.mode,
+        fallback_reason: result.fallback_reason ?? null,
+        steps: result.steps ?? [],
+        staged: result.staged ?? [],
+      });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/rag/manual-upload') {
+    if (!guardGovernance('rag.manual-upload')) return;
+    const body = await parseBody(req, res, { maxBytes: MAX_JSON_BODY_BYTES });
+    if (!body) return;
+    try {
+      const result = await manualReplace(workDir, {
+        contentClass: body.content_class ?? 'page',
+        filename: body.filename ?? null,
+        content: body.content ?? null,
+        title: body.title ?? null,
+        authority: body.authority ?? 'internal',
+      });
+      auditAction(workDir, {
+        actor: actorId,
+        action: 'rag.manual-upload',
+        object: body.filename ?? 'manual',
+        result: result.ok ? 'ok' : 'failed',
+      });
+      return sendJson(res, 200, { ok: result.ok === true, mode: 'manual', staged: result.staged ?? [], steps: result.steps ?? [] });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  // 7.4 远程来源废止：标记本地过期并给出重编译建议（系统用户）。
+  if (req.method === 'GET' && route === '/api/rag/deprecations') {
+    return sendJson(res, 200, { ok: true, deprecations: readRagDeprecations(workDir) });
+  }
+  if (req.method === 'POST' && route === '/api/rag/deprecate') {
+    if (!guardGovernance('rag.deprecate')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = deprecateRemoteContent(workDir, {
+        docId: body.doc_id ?? body.docId ?? null,
+        reason: body.reason ?? null,
+        actor: actorId,
+      });
+      return sendJson(res, 200, result);
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/query/joint') {
+    const question = (url.searchParams.get('q') ?? '').trim();
+    if (!question) return sendJson(res, 400, { error: '缺少查询参数 q' });
+    const useLlm = url.searchParams.get('llm') !== '0';
+    try {
+      const result = await jointQuery(workDir, question, { useLlm });
+      return sendJson(res, 200, result);
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/joint-queries') {
+    return sendJson(res, 200, { queries: readJointQueries(workDir).slice(-20).reverse() });
+  }
+  // ---- v0.9 决策窗口 ----
+  if (req.method === 'GET' && route === '/api/decision-window') {
+    const window = buildDecisionWindow(workDir);
+    const user = identityView(workDir, actorId);
+    return sendJson(res, 200, {
+      ok: true,
+      ...window,
+      actions: DECISION_ACTIONS,
+      viewer: { actor: user.actor, role: user.role },
+      can_act: user.role === 'system',
+      notifications: readNotifications(workDir).slice(-20).reverse(),
+    });
+  }
+  {
+    const decisionActionMatch = route.match(/^\/api\/decision-window\/items\/([^/]+)\/action$/);
+    if (req.method === 'POST' && decisionActionMatch) {
+      if (!guardGovernance('decision.act')) return;
+      const body = await parseBody(req, res);
+      if (!body) return;
+      const itemId = decodeURIComponent(decisionActionMatch[1]);
+      try {
+        const result = applyDecisionAction(workDir, {
+          itemId,
+          action: body.action,
+          actor: actorId,
+          reason: body.reason ?? null,
+          note: body.note ?? null,
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+      }
+    }
+  }
+  // ---- v0.9 资料补充请求 ----
+  if (route === '/api/material-requests' && req.method === 'GET') {
+    const user = resolveRole(workDir, actorId);
+    const requestedView = url.searchParams.get('view');
+    const view = requestedView === 'business' || requestedView === 'system'
+      ? requestedView
+      : (user.role === 'business' ? 'business' : 'system');
+    const requests = listMaterialRequests(workDir, { view, actor: user.actor });
+    return sendJson(res, 200, {
+      ok: true,
+      view,
+      actor: user.actor,
+      requests,
+      allowed_extensions: ALLOWED_EXTENSIONS,
+      max_upload_bytes: MAX_UPLOAD_BYTES,
+    });
+  }
+  if (route === '/api/material-requests' && req.method === 'POST') {
+    const body = await parseBody(req, res);
+    if (!body) return;
+    const user = resolveRole(workDir, actorId);
+    try {
+      const created = createMaterialRequest(workDir, {
+        title: body.title,
+        description: body.description ?? null,
+        gap_id: body.gap_id ?? null,
+        decision_item_id: body.decision_item_id ?? body.item_id ?? null,
+        page_id: body.page_id ?? null,
+        claim_id: body.claim_id ?? null,
+        query: body.query ?? null,
+        candidate_id: body.candidate_id ?? null,
+        owner: body.owner ?? (user.role === 'business' ? user.actor : 'owner'),
+        actor: actorId,
+      });
+      return sendJson(res, 201, { ok: true, request: created.request });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+    }
+  }
+  {
+    const uploadMatch = route.match(/^\/api\/material-requests\/([^/]+)\/upload$/);
+    if (req.method === 'POST' && uploadMatch) {
+      const requestId = decodeURIComponent(uploadMatch[1]);
+      const user = resolveRole(workDir, actorId);
+      const body = await parseBody(req, res, { maxBytes: MAX_JSON_BODY_BYTES });
+      if (!body) return;
+      const delegated = body.delegated === true;
+      if (user.role !== 'business' && !(user.role === 'system' && delegated)) {
+        return sendJson(res, 403, {
+          error: '补充资料需要业务用户本人上传；系统用户代传请显式声明 delegated=true',
+          code: 'FORBIDDEN_ROLE',
+        });
+      }
+      try {
+        const result = await uploadMaterial(workDir, {
+          requestId,
+          filename: body.filename ?? null,
+          content: body.content_base64 ?? body.content ?? null,
+          actor: actorId,
+          delegated,
+        });
+        return sendJson(res, 200, result);
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+      }
+    }
+  }
+  {
+    const linkMatch = route.match(/^\/api\/material-requests\/([^/]+)\/link$/);
+    if (req.method === 'POST' && linkMatch) {
+      if (!guardGovernance('material.link')) return;
+      const requestId = decodeURIComponent(linkMatch[1]);
+      const body = await parseBody(req, res, { maxBytes: MAX_JSON_BODY_BYTES });
+      if (!body) return;
+      const target = getMaterialRequest(workDir, requestId);
+      if (!target) return sendJson(res, 404, { error: `资料请求不存在：${requestId}`, code: 'NOT_FOUND' });
+      let syncResult = body.sync_result ?? null;
+      let ingestResult = body.ingest_result ?? null;
+      let steps = [];
+      try {
+        // 未显式传结果时，按 6.4 走真实的 sync → ingest → scan 链路再回写状态。
+        if (!syncResult) {
+          const pipeline = await ingestUploadedMaterial(workDir, target);
+          syncResult = pipeline.sync_result;
+          ingestResult = pipeline.ingest_result;
+          steps = pipeline.steps;
+          auditAction(workDir, {
+            actor: actorId,
+            action: 'material.ingest',
+            object: requestId,
+            result: syncResult?.ok === true ? 'ok' : 'failed',
+            detail: {
+              steps: steps.map((step) => ({ name: step.name, ok: step.ok, skipped: step.skipped === true })),
+            },
+          });
+          const skippedBinary = syncResult?.skipped === true;
+          if (syncResult?.ok !== true && !skippedBinary) {
+            return sendJson(res, 409, {
+              error: '资料已上传，但没有成功进入知识库，请先处理同步问题再试',
+              code: 'MATERIAL_INGEST_FAILED',
+              steps,
+            });
+          }
+        }
+        const result = linkMaterial(workDir, {
+          requestId,
+          syncResult,
+          ingestResult,
+          actor: actorId,
+        });
+        return sendJson(res, 200, { ...result, steps });
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+      }
+    }
+  }
+  {
+    const cancelMatch = route.match(/^\/api\/material-requests\/([^/]+)\/cancel$/);
+    if (req.method === 'POST' && cancelMatch) {
+      const requestId = decodeURIComponent(cancelMatch[1]);
+      const body = await parseBody(req, res);
+      if (!body) return;
+      const user = resolveRole(workDir, actorId);
+      const target = getMaterialRequest(workDir, requestId);
+      if (!target) return sendJson(res, 404, { error: `资料请求不存在：${requestId}`, code: 'NOT_FOUND' });
+      if (user.role !== 'system' && target.owner !== user.actor) {
+        return sendJson(res, 403, { error: '只能取消自己发起的资料请求', code: 'FORBIDDEN_ROLE' });
+      }
+      try {
+        const result = cancelMaterialRequest(workDir, { requestId, actor: actorId, reason: body.reason ?? null });
+        return sendJson(res, 200, result);
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+      }
+    }
+  }
+  {
+    const materialMatch = route.match(/^\/api\/material-requests\/([^/]+)$/);
+    if (req.method === 'GET' && materialMatch) {
+      const requestId = decodeURIComponent(materialMatch[1]);
+      const request = getMaterialRequest(workDir, requestId);
+      if (!request) return sendJson(res, 404, { error: `资料请求不存在：${requestId}`, code: 'NOT_FOUND' });
+      return sendJson(res, 200, { ok: true, request, allowed_extensions: ALLOWED_EXTENSIONS, max_upload_bytes: MAX_UPLOAD_BYTES });
+    }
+  }
+  // ---- v0.9 通知与 SLA ----
+  if (req.method === 'GET' && route === '/api/notifications') {
+    return sendJson(res, 200, {
+      ok: true,
+      config: notificationConfig(workDir),
+      notifications: readNotifications(workDir).slice(-40).reverse(),
+    });
+  }
+  if (req.method === 'POST' && route === '/api/notifications/escalate') {
+    if (!guardGovernance('notify.escalate')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = escalateDueNotifications(workDir, {
+        slaHours: body.sla_hours ?? undefined,
+        escalateAfterHours: body.escalate_after_hours ?? undefined,
+      });
+      return sendJson(res, 200, { ok: true, ...result });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/decision-window/notify-auto-updates') {
+    if (!guardGovernance('decision.notify')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = notifyAutoUpdated(workDir, { now: new Date() });
+      return sendJson(res, 200, { ok: true, notified: result.notified });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
+  if (route === '/api/notify-config' && req.method === 'GET') {
+    return sendJson(res, 200, { ok: true, config: notificationConfig(workDir) });
+  }
+  if (route === '/api/notify-config' && req.method === 'POST') {
+    if (!guardGovernance('notify.config')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const config = saveNotificationConfig(workDir, body);
+      return sendJson(res, 200, { ok: true, config });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message });
+    }
+  }
   return sendJson(res, 404, { error: '未知 API 路由' });
 }
 
 function serveStatic(req, res, url) {
   const pathname = decodeURIComponent(url.pathname);
-  const relative = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
+  // v0.9：/portal 为业务用户查询门户（与治理控制台 / 分离）。
+  const relative = pathname === '/'
+    ? 'index.html'
+    : pathname === '/portal' || pathname === '/portal/'
+      ? 'portal.html'
+      : pathname.replace(/^\/+/, '');
   const file = path.resolve(UI_DIR, relative);
   if (!file.startsWith(UI_DIR + path.sep) && file !== path.join(UI_DIR, 'index.html')) {
     res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
@@ -461,7 +993,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`Wiki RSI v0.8 治理控制台已启动：http://${host}:${port}`);
+  console.log(`Wiki RSI v0.9 治理控制台已启动：http://${host}:${port}`);
+  console.log(`业务查询门户：http://${host}:${port}/portal`);
   console.log(`工作区：${workDir}（HEAD ${head(workDir) ?? '无'}）`);
   console.log(`扫描调度：${scheduler.status().mode === 'active' ? '已激活（持续调度）' : '手动模式（不自动运行）'}`);
   console.log('仅监听本机回环地址，不对外网开放。按 Ctrl+C 停止。');

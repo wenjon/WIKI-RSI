@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initRepo, commitAll, gitAvailable } from './git.mjs';
 import { DEFAULT_SCHEDULE } from './schedule-defaults.mjs';
+import { DEFAULT_USERS } from './users-defaults.mjs';
 import { ensurePolicyWorkspace } from './policy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +54,14 @@ export function workPaths(workDir = DEFAULT_WORK) {
     interactions: path.join(workDir, 'state', 'interactions.jsonl'),
     liveGaps: path.join(workDir, 'state', 'gaps-live.json'),
     summary: path.join(workDir, 'state', 'summary.json'),
+    usersFile: path.join(workDir, 'state', 'users.json'),
+    scanCheckpoints: path.join(workDir, 'state', 'scan-checkpoints.json'),
+    notifications: path.join(workDir, 'state', 'notifications.jsonl'),
+    materialRequests: path.join(workDir, 'state', 'material-requests.json'),
+    decisionWindow: path.join(workDir, 'state', 'decision-window.json'),
+    uploads: path.join(workDir, 'uploads'),
+    jointQueries: path.join(workDir, 'state', 'joint-queries.jsonl'),
+    ragSources: path.join(workDir, 'state', 'rag-sources.json'),
     log: path.join(workDir, 'wiki', 'log.md'),
     indexPath: path.join(workDir, 'wiki', 'index.md'),
     gitDir: path.join(workDir, '.git'),
@@ -95,8 +104,18 @@ export function ensureWork(workDir = DEFAULT_WORK, { reset = false } = {}) {
   }
   if (!fs.existsSync(p.schedule)) {
     writeJson(p.schedule, { schedule: DEFAULT_SCHEDULE });
+  } else {
+    // v0.9 迁移：为已有工作区的 schedule.json 补上 full_scan 每日任务（mode 不变）。
+    const existing = readJson(p.schedule, null);
+    if (existing?.schedule && existing.schedule.full_scan === undefined) {
+      writeJson(p.schedule, {
+        schedule: { ...existing.schedule, full_scan: DEFAULT_SCHEDULE.full_scan },
+      });
+    }
   }
   ensurePolicyWorkspace(workDir);
+  // v0.9 双角色配置：默认 role = system，保持 v0.1–v0.8 既有行为不变。
+  if (!fs.existsSync(p.usersFile)) writeJson(p.usersFile, DEFAULT_USERS);
   if (!fs.existsSync(path.join(p.gitDir))) {
     initRepo(workDir);
     commitAll(workDir, 'fixture: 冻结基线（预埋缺陷）');

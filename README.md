@@ -1,8 +1,8 @@
-# Wiki RSI v0.7 三层递归
+# Wiki RSI v0.9 企业知识工作流
 
 **事实先成账本，策略受验证门禁，结构由输入派生；改不改仍由人决定。**
 
-这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了默认手动的扫描计划；v0.4 把工程师的真实提问、追问和备注接进闭环；v0.5 增加**事实递归**：从 `raw/` 源文档可插拔地抽取 Claim 到独立账本，用确定性决策维护增量事实，再把结果投影到页面的受管区块，查询引用同步关联 Claim；v0.6 增加**策略递归**：运行参数收敛为宪法层约束下的版本化策略包，冻结验证集严格提升才接受，并复用 Git 批次回滚；v0.7 增加**结构递归**：从页面、术语表与 Claim 账本确定性派生总览、领域、社区与事实综合视图到 `.work/views/`，可校验、可幂等重建、可回滚，不引入新事实源。
+这是一个可以本地跑起来的演示版：给它一个存在缺陷的小型汽车知识库，它会自己找出断链、缺失别名、过期来源、缺页术语、跨页冲突和覆盖不足，生成带证据的修改候选；低风险项按策略自动通过，高风险项停在治理控制台等人决定；通过后写入页面、生成 Git 提交和评测报告，一次点击就能回滚。v0.3 增加了默认手动的扫描计划；v0.4 把工程师的真实提问、追问和备注接进闭环；v0.5 增加**事实递归**：从 `raw/` 源文档可插拔地抽取 Claim 到独立账本，用确定性决策维护增量事实，再把结果投影到页面的受管区块，查询引用同步关联 Claim；v0.6 增加**策略递归**：运行参数收敛为宪法层约束下的版本化策略包，冻结验证集严格提升才接受，并复用 Git 批次回滚；v0.7 增加**结构递归**：从页面、术语表与 Claim 账本确定性派生总览、领域、社区与事实综合视图到 `.work/views/`，可校验、可幂等重建、可回滚，不引入新事实源；v0.8 接入企业级 Agent 与外部同步；**v0.9 把闭环升级成企业知识工作流**：业务用户查询门户、全量扫描（分片 + 检查点）、决策窗口、资料补充回传、远程 RAG 与本地 SAG 联合召回，写入仍走同一套治理与 Git 留痕。
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
@@ -44,6 +44,14 @@ npm run policy -- accept --candidate <policy_id>
 npm run structure -- build                         # 可加 --work <dir> / --json
 npm run structure -- status
 npm run structure -- verify
+
+# 9) 全量扫描：分片 + 检查点，可中断续扫（v0.9）
+npm run scan -- full                               # 手动触发一次全量扫描
+npm run scan -- full --resume                      # 从检查点续扫
+
+# 10) 业务用户门户（v0.9）
+# 浏览器访问 http://127.0.0.1:8787/portal
+curl http://127.0.0.1:8787/api/decision-window      # 决策窗口投影（三类状态）
 ```
 
 `npm run demo` 会依次做：
@@ -142,6 +150,28 @@ POST /api/interactions
 
 返回 `ok=true`、`interaction`、`result` 和可选的 `gap`。备注请求同理，只生成候选，不写页面。`GET /api/state` 也会带最近交互、实时缺口和 `gap_report`，控制台一次加载。
 
+### 2.4 业务查询门户（v0.9）
+
+`npm run serve` 之后访问 **<http://127.0.0.1:8787/portal>**，是给业务用户（知识 Owner）的独立门户，和治理控制台 `/` 完全分开：
+
+- **所有用户都能查**，查询范围覆盖全量 Wiki，不做部门 / 车型 / 保密等级隔离。
+- 输入问题后走 `GET /api/query/agent?q=&llm=0`，默认纯本地检索，不依赖外部模型。
+- 每轮结果旁有「这里资料不够？补充一份」，直接发起资料补充请求并在门户里上传文件（`docx/md/pptx/pdf/xlsx`，≤ 20 MB）。
+- 门户只渲染「查」和「补」，**不出现任何治理控件**（审核、应用、回滚、扫描配置、远程替换）。
+- 身份由 `GET /api/whoami` 解析，支持 header `x-wiki-actor` 或 query `?actor=`；默认 `system`，与既有脚本行为一致。
+
+### 2.5 决策窗口（v0.9）
+
+控制台「治理工作台 → 决策窗口」（`#decision-window`）把待处理事项收成三类状态：
+
+| 状态 | 含义 | 可用动作 |
+| --- | --- | --- |
+| 已自动更新 | 门禁通过 + 回归无退化 + 置信度达阈值，系统自动写入，**仅告知** | `reject`（必须填原因，自动回滚）、`ignore`、`modify` |
+| 待你决策 | 门禁或置信度未达自动更新条件 | `approve`、`reject`、`modify`、`request-material`、`ignore` |
+| 仍缺资料 | 缺口尚未消除 | `request-material`（直接创建资料补充请求）、`ignore` |
+
+接口：`GET /api/decision-window`、`POST /api/decision-window/items/:id/action`（system 守卫，驳回不带原因返回 400）。条目超过处理时限会标「超时」，超过升级时限发升级通知。
+
 ---
 
 ## 3. 它到底怎么工作
@@ -151,6 +181,7 @@ v0.7 当前架构状态图：[docs/architecture-v0.7-status.png](docs/architectu
 v0.7 技术架构图：[docs/technical-architecture-v0.7.png](docs/technical-architecture-v0.7.png)（源文件 [.svg](docs/technical-architecture-v0.7.svg)）。
 v0.5 历史实现状态图：[docs/architecture-v0.5-status.png](docs/architecture-v0.5-status.png)（源文件 [.svg](docs/architecture-v0.5-status.svg)）。
 v0.8 企业智能体发布说明（打破的规则、TCB 与快速开始）：[docs/V0.8.0_ENTERPRISE_AGENT.md](docs/V0.8.0_ENTERPRISE_AGENT.md)。
+v0.9 企业知识工作流（双角色、门户、全量扫描、决策窗口、资料补充、联合知识库）：[docs/V0.9.0_ENTERPRISE_WORKFLOW.md](docs/V0.9.0_ENTERPRISE_WORKFLOW.md)。
 
 ```text
 原始文档/术语表（fixtures，只读）
@@ -310,6 +341,39 @@ npm run structure -- verify [--work <dir>] [--json]
 
 完整规格见 [structure-views](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-views/spec.md)、[structure-integrity](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-integrity/spec.md)、[structure-lifecycle](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-lifecycle/spec.md) 与 [structure-cli](openspec/changes/wiki-rsi-v0-7-structure-recursion/specs/structure-cli/spec.md)。
 
+### 企业知识工作流（v0.9）
+
+```text
+业务用户 ──/portal──► 查询（全量范围） ──► 结果旁「补充一份」
+                                              │
+                                              ▼
+                                   资料补充请求（状态机）
+                                    requested→notified→uploaded
+                                    →validating→linked→closed
+                                              │
+                                              ▼
+                                    技术校验（白名单/大小/魔数/SHA-256）
+                                              │
+                    ┌─────────────────────────┴─────────────────────────┐
+                    ▼                                                   ▼
+            周期扫描 / 手动扫描发现内容问题                    远程 RAG 联合召回
+                    │                                     （原文证据 + 本地索引）
+                    ▼                                                   │
+              候选 → 门禁 → 回归 → 决策窗口 ──────────────────────────┘
+                    │
+        ┌───────────┴───────────┐
+        ▼                       ▼
+  自动更新（仅告知）        手动决策（approve/reject/modify/ignore）
+        │                       │
+        └────────────► 应用 → Git commit → 可回滚
+```
+
+- **双角色。** `business`（知识 Owner）能查、能补料、能认领；`system`（系统用户）能扫、能审、能应用、能回滚、能替换远程内容。角色配置在 `.work/state/users.json`，未登记 actor 回落 `default_role`（默认 `system`），既有脚本与测试不受影响。
+- **全量扫描轻量可续。** 每天定时 1 次 + 手动触发；串行分片（`shard_size 20`、`concurrency 1`）；每片落检查点；`--resume` 跳过「已完成且页哈希未变」的分片；时间窗口或页数预算超出时明确写 `stop_reason` 并置 `truncated`，不假装扫完。
+- **决策窗口是单一事实源。** 三类状态 `auto_updated` / `manual_decision_required` / `still_missing` 只在一个投影模块里定义；高置信度自动更新「仅告知」，其余必须人工决策；驳回强制填原因且若已自动写入会自动回滚。
+- **远程写入不越权。** 远程 RAG 内容是原文证据层，本地 SAG 是结构化索引层；远程内容替换优先 API，API 不可用时人工替换并记录 `fallback_reason`。无论哪种方式，进入本地后都必须走 `sync → ingest → 候选 → 审核 → Git`，不得绕过治理直接写页面。
+- **通知必选邮件、IM 具备时。** 超时提醒、升级、认领与 SLA 全流程留痕在 `.work/state/notifications.jsonl`；文案是平白话术，回答「要做什么、什么时候截止、不做会怎样」。
+
 ### 扫描计划（v0.3）
 
 计划配置在 `.work/state/schedule.json`，默认三层：
@@ -418,7 +482,9 @@ npm run policy -- accept --candidate <policy_id>
 npm run structure -- build    # v0.7 构建派生结构视图到 .work/views/
 npm run structure -- status   # v0.7 查看清单、新鲜度与完整性
 npm run structure -- verify   # v0.7 校验文件 sha256 与篡改/缺失
-npm test                      # 76 个测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归测试
+npm run scan -- full          # v0.9 手动触发一次全量扫描（分片 + 检查点）
+npm run scan -- full --resume # v0.9 从检查点续扫
+npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归与企业工作流测试
 ```
 
 运行环境：Node.js ≥ 20（本机验证为 v25.7.0），**零运行时依赖**，不需要 `npm install` 安装业务包。
@@ -455,11 +521,17 @@ npm test                      # 76 个测试，含回归门禁、HTTP 控制台�
 │  │  ├─ ingest.mjs       v0.5 单文档与全量摄入、校验、投影、批次提交
 │  │  ├─ policy-config.mjs v0.6 默认策略配置与生效策略读取（缺失回退默认）
 │  │  ├─ policy.mjs       v0.6 宪法层、冻结验证集、策略评估/生命周期与事件
-│  │  └─ structure.mjs    v0.7 派生结构视图、manifest 校验、幂等构建与状态
+│  │  ├─ structure.mjs    v0.7 派生结构视图、manifest 校验、幂等构建与状态
+│  │  ├─ users.mjs        v0.9 双角色解析、守卫与审计
+│  │  ├─ decision-window.mjs v0.9 决策窗口三类状态投影与动作
+│  │  ├─ notify.mjs       v0.9 邮件/IM 通道、提醒、升级与 SLA
+│  │  ├─ material-request.mjs v0.9 资料请求状态机、上传校验与隔离存储
+│  │  ├─ rag-connector.mjs v0.9 远程 RAG API 替换与人工替换降级
+│  │  └─ joint-query.mjs  v0.9 远程 + 本地联合召回与来源标注
 │  ├─ commands/           demo / serve / query / eval / detect / propose / apply / rollback / reset / scan / schedule-plan / ingest / policy / structure
-│  └─ ui/                 控制台（原生 HTML/CSS/JS，无构建步骤）
+│  └─ ui/                 v0.9 控制台 `/` + 业务查询门户 `/portal`（原生 HTML/CSS/JS，无构建步骤）
 ├─ fixtures/sandbox/      合成知识库、来源、术语表、冻结真值、24 条查询
-├─ tests/                 76 个 node:test 测试（含 v0.5/v0.6/v0.7 三层递归）
+├─ tests/                 node:test 测试（含 v0.5/v0.6/v0.7 三层递归与 v0.9 企业工作流）
 ├─ openspec/              OpenSpec 设计文档（变更 + 能力规格）
 ├─ docs/                  架构图、设计速读
 └─ .work/                 运行时沙箱（自动生成，内含独立 Git 仓库；policy/ 与 views/ 为运行时产物）
@@ -520,6 +592,14 @@ npm test                      # 76 个测试，含回归门禁、HTTP 控制台�
 - [自递归闭环规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/agent-loop/spec.md)
 - [企业混合问答规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/agent-query/spec.md)
 - [控制台企业 API 规格](openspec/changes/wiki-rsi-v0-8-enterprise-agent/specs/review-console/spec.md)
+- [v0.9 企业知识工作流提案](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/proposal.md)
+- [v0.9 设计（含复用接口冻结清单）](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/design.md)
+- [企业双角色规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/enterprise-roles/spec.md)
+- [业务用户查询门户规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/query-hmi/spec.md)
+- [全量扫描规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/full-scan/spec.md)
+- [决策窗口规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/decision-window/spec.md)
+- [资料补充请求规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/business-user-material-request/spec.md)
+- [联合知识库规格](openspec/changes/wiki-rsi-v0-9-enterprise-knowledge-workflow/specs/joint-knowledge-base/spec.md)
 
 校验命令：
 
@@ -532,6 +612,7 @@ openspec validate wiki-rsi-v0-5-fact-recursion --strict
 openspec validate wiki-rsi-v0-6-policy-recursion --strict
 openspec validate wiki-rsi-v0-7-structure-recursion --strict
 openspec validate wiki-rsi-v0-8-enterprise-agent --strict
+openspec validate wiki-rsi-v0-9-enterprise-knowledge-workflow --strict
 openspec validate wiki-rsi-console-sidebar --strict
 openspec validate --all --strict
 ```
@@ -552,6 +633,7 @@ openspec validate --all --strict
 - v0.5 的事实递归只处理 `raw/index.json` 声明属性的实体级 Claim，不改写页面正文与 frontmatter 的 `attributes/sources`；默认规则抽取器是离线的，LLM 适配器为可选且与规则走同一套确定性校验；`DISPUTE` 只标注冲突，不会自动裁决。
 - v0.6 的策略递归只做单参数邻域自动探索与冻结验证集严格提升，不做在线学习、多参数组合搜索或远程策略分发；验证集规模有限，因此判定偏保守；宪法层文件位于 `.work/policy/`，被篡改会拒绝加载，需要从干净工作区恢复。
 - v0.7 的结构递归是只读派生展示，不把视图写回 wiki、不做新事实抽取或 LLM 摘要，也不自动定时重建；领域与社区规则简单可解释（标签 + 链接/共享来源共现），未引入图数据库或复杂社区发现；`.work/views/` 需显式运行 `npm run structure -- build` 生成。
+- v0.9 的企业知识工作流仍是**本机演示**：角色用文件配置而非真实账号体系，`x-wiki-actor` 头可被伪造；**不做部门 / 车型 / 保密等级隔离**，门户对所有用户开放全量范围（演示时必须说明）；通知通道默认只记录到 `notifications.jsonl`，不真发邮件、不接真实 IM；远程 RAG 的 API 替换需要一个可用的对端服务，未配置时走人工替换并留痕；资料上传只做技术校验（白名单 / 大小 / 魔数 / SHA-256），内容正确性靠后续扫描发现，不做人工内容审核。
 
 ## 8. 安全与隐私
 
@@ -559,6 +641,8 @@ openspec validate --all --strict
 - 所有页面写入只发生在 `.work/wiki/`，并有独立 Git 历史；主仓库不受影响。
 - 控制台只绑定 `127.0.0.1`，静态资源限制在 `src/ui/`，请求体限制 1 MB。
 - 评测真值只在评测阶段读取，检测器代码不读真值文件。
+- v0.9 起治理动作按角色守卫：越权请求返回 `403 FORBIDDEN_ROLE` 并写审计；上传文件按请求隔离到 `.work/uploads/<request_id>/`，文件名净化并计算 SHA-256，扩展名白名单与 20 MB 上限在服务端二次校验（前端校验不作为安全边界）。
+- 联合查询日志脱敏：只落问题哈希与计数，不落原文。
 
 ## 9. 常见问题
 
@@ -609,3 +693,11 @@ npm run reset
 **测试会不会动我的数据？**
 
 不会。`npm test` 在临时目录里复制沙箱、初始化独立 Git，跑完即删；只有 `npm run demo` 会重置 `.work/`。调度测试同样只用临时目录，不会在 `.work` 启动真实定时器。
+
+**业务用户和系统用户怎么区分？**
+
+配置在 `.work/state/users.json`（缺失时用内置默认用户），请求带 header `x-wiki-actor: <用户名>` 或 query `?actor=<用户名>`；不传时回落到 `default_role`（默认 `system`）。`GET /api/whoami` 可确认当前身份。业务用户能查、能补料；治理动作（审核 / 应用 / 回滚 / 全量扫描 / 远程替换）只有系统用户能做。
+
+**门户里为什么没有审核按钮？**
+
+门户是给业务用户的查询入口，只做「查」和「补」。治理控件全部留在控制台 `/`，避免业务用户误触高风险操作；从查询结果可以直接发起资料补充，回去由系统用户审核。
