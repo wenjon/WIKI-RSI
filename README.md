@@ -150,6 +150,7 @@ POST /api/interactions
 v0.7 当前架构状态图：[docs/architecture-v0.7-status.png](docs/architecture-v0.7-status.png)（源文件 [.svg](docs/architecture-v0.7-status.svg)）。
 v0.7 技术架构图：[docs/technical-architecture-v0.7.png](docs/technical-architecture-v0.7.png)（源文件 [.svg](docs/technical-architecture-v0.7.svg)）。
 v0.5 历史实现状态图：[docs/architecture-v0.5-status.png](docs/architecture-v0.5-status.png)（源文件 [.svg](docs/architecture-v0.5-status.svg)）。
+v0.8 企业智能体发布说明（打破的规则、TCB 与快速开始）：[docs/V0.8.0_ENTERPRISE_AGENT.md](docs/V0.8.0_ENTERPRISE_AGENT.md)。
 
 ```text
 原始文档/术语表（fixtures，只读）

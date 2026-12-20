@@ -1718,11 +1718,6 @@ document.addEventListener('click', async (event) => {
     group?.classList.toggle('collapsed');
     return;
   }
-  const viewTab = event.target.closest('.view-tab');
-  if (viewTab) {
-    switchView(viewTab.dataset.view);
-    return;
-  }
   const layerRow = event.target.closest('[data-layer]');
   if (layerRow) {
     toggleLayer(layerRow.dataset.layer);
