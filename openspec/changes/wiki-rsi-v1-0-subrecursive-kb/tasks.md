@@ -25,9 +25,9 @@
 
 ## 4. 阶段变更登记
 
-- [ ] 4.1 为阶段 A1 建立独立 change 并在其中引用本 change 的 `evolution-ledger`、`space-auth` 规格，验证：`openspec validate <a1-change> --strict` 通过
+- [ ] 4.1 （阶段 A1 启动时执行）为阶段 A1 建立独立 change 并在其中引用本 change 的 `evolution-ledger`、`space-auth` 规格，验证：`openspec validate <a1-change> --strict` 通过
 - [x] 4.2 在 `docs/V1.0.0_SUBRECURSIVE_KB.md` §15 标注每个阶段对应的 change 名称，验证：§15 映射表五阶段齐全且与 proposal 能力清单一致
-- [ ] 4.3 更新 README 的版本与能力说明（不得把未实现命令写成已提供），验证：README 中命令清单与本 change proposal 的「新增未实现」标注一致
+- [x] 4.3 更新 README 的版本与能力说明（不得把未实现命令写成已提供），验证：README 已标注「v1.0 设计已提交、实现未开始」，命令清单未新增未实现命令
 
 ## 5. 集成校验
 
