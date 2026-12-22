@@ -6,6 +6,7 @@ const TIERS = new Set(['quick', 'nightly', 'deep']);
 const TRIGGERS = new Set(['on_change', 'daily', 'weekly']);
 const WEEKDAYS = new Set(['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT']);
 const WEEKDAY_INDEX = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+const EVOLUTION_CHAINS = new Set(['feedback', 'gap']);
 
 function addError(errors, message) {
   errors.push(message);
@@ -78,6 +79,36 @@ export function validateSchedule(schedule) {
           if (!isFinitePositive(budget.max_minutes)) addError(errors, 'full_scan.budget.max_minutes 必须是正数');
           if (!isFiniteNonNegative(budget.max_llm_calls)) addError(errors, 'full_scan.budget.max_llm_calls 必须是非负数');
         }
+      }
+    }
+  }
+  // v1.0 A1：evolution_tick / intel_watch 两个独立顶层任务（可选字段，缺省视为关闭）。
+  // 校验存在性与取值，不写回文件，保持 v0.9 工作区字节不变。
+  if (schedule.evolution_tick !== undefined && schedule.evolution_tick !== null) {
+    const tick = schedule.evolution_tick;
+    if (typeof tick !== 'object' || Array.isArray(tick)) {
+      addError(errors, 'evolution_tick 必须是对象');
+    } else {
+      if (typeof tick.enabled !== 'boolean') addError(errors, 'evolution_tick.enabled 必须是布尔值');
+      if (tick.interval_minutes !== undefined && !isFinitePositive(tick.interval_minutes)) {
+        addError(errors, 'evolution_tick.interval_minutes 必须是正数');
+      }
+      if (tick.chain !== undefined && !EVOLUTION_CHAINS.has(tick.chain)) {
+        addError(errors, `evolution_tick 未知 chain: ${tick.chain}`);
+      }
+    }
+  }
+  if (schedule.intel_watch !== undefined && schedule.intel_watch !== null) {
+    const watch = schedule.intel_watch;
+    if (typeof watch !== 'object' || Array.isArray(watch)) {
+      addError(errors, 'intel_watch 必须是对象');
+    } else {
+      if (typeof watch.enabled !== 'boolean') addError(errors, 'intel_watch.enabled 必须是布尔值');
+      if (watch.interval_minutes !== undefined && !isFinitePositive(watch.interval_minutes)) {
+        addError(errors, 'intel_watch.interval_minutes 必须是正数');
+      }
+      if (watch.offline !== undefined && typeof watch.offline !== 'boolean') {
+        addError(errors, 'intel_watch.offline 必须是布尔值');
       }
     }
   }
@@ -355,6 +386,33 @@ export function fullScanConfig(schedule) {
       max_minutes: raw.budget?.max_minutes ?? 10,
       max_llm_calls: raw.budget?.max_llm_calls ?? 0,
     },
+  };
+}
+
+/**
+ * v1.0 A1：进化 tick 配置归一化。缺省（含 v0.9 工作区）返回 enabled=false，
+ * 且不写回 schedule.json。
+ */
+export function evolutionTickConfig(schedule) {
+  const raw = schedule?.evolution_tick;
+  const merged = { ...DEFAULT_SCHEDULE.evolution_tick, ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) };
+  return {
+    enabled: merged.enabled === true,
+    interval_minutes: Number.isFinite(Number(merged.interval_minutes)) ? Math.max(1, Number(merged.interval_minutes)) : 60,
+    chain: EVOLUTION_CHAINS.has(merged.chain) ? merged.chain : 'feedback',
+  };
+}
+
+/**
+ * v1.0 A1：外生情报监控配置占位。缺省返回 enabled=false，A1 不执行抓取。
+ */
+export function intelWatchConfig(schedule) {
+  const raw = schedule?.intel_watch;
+  const merged = { ...DEFAULT_SCHEDULE.intel_watch, ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) };
+  return {
+    enabled: merged.enabled === true,
+    interval_minutes: Number.isFinite(Number(merged.interval_minutes)) ? Math.max(1, Number(merged.interval_minutes)) : 360,
+    offline: merged.offline !== false,
   };
 }
 

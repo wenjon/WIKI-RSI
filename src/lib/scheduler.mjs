@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, workPaths } from './state.mjs';
-import { fullScanConfig, latestRunAtOrBefore, loadSchedule, planSchedule } from './schedule.mjs';
+import { evolutionTickConfig, fullScanConfig, latestRunAtOrBefore, loadSchedule, planSchedule } from './schedule.mjs';
 import { readScanRuns, runFullScan as defaultRunFullScan, runScan as defaultRunScan } from './scanner.mjs';
 
 function latestSuccessfulRun(workDir, tier) {
@@ -16,6 +16,7 @@ export function createScheduler({
   // v0.9：全量扫描调度默认关闭以保持 v0.1–v0.8 调度语义不变，
   // 生产入口（serve.mjs）显式打开；新测试也显式打开。
   enableFullScan = false,
+  runEvolutionTick = null,
   now = () => new Date(),
   intervalMs = 15_000,
   watch = true,
@@ -27,6 +28,69 @@ export function createScheduler({
   let lastError = null;
   const fired = new Map();
   const inFlight = new Set();
+  let lastEvolutionTickAt = null;
+  let lastEvolutionTickResult = null;
+  let evolutionSkippedLocked = 0;
+
+  function evolutionEnabled() {
+    const mode = readJson(workPaths(workDir).evolutionConfig, null)?.mode ?? 'off';
+    return mode !== 'off';
+  }
+
+  /**
+   * v1.0 A1：evolution_tick 是独立于 jobs[] 的顶层任务。
+   * 仅在 schedule.evolution_tick.enabled=true 且 evolution.mode != off 时执行；
+   * 先用 O_EXCL 抢 state/evolution.lock，抢不到记 skipped_locked 并跳过本轮。
+   */
+  function maybeRunEvolutionTick(atDate) {
+    const tick = config ? evolutionTickConfig(config) : null;
+    if (!tick?.enabled) return;
+    if (!evolutionEnabled()) return;
+    if (inFlight.has('evolution_tick')) return;
+    const intervalMs = tick.interval_minutes * 60_000;
+    if (lastEvolutionTickAt && atDate.getTime() - lastEvolutionTickAt.getTime() < intervalMs) return;
+    const lockFile = workPaths(workDir).evolutionLock;
+    let fd = null;
+    try {
+      fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+      fd = fs.openSync(lockFile, 'wx');
+      fs.writeSync(fd, JSON.stringify({ owner: 'scheduler', acquired_at: atDate.toISOString(), ttl_ms: intervalMs }));
+      fs.closeSync(fd);
+      fd = null;
+    } catch {
+      evolutionSkippedLocked += 1;
+      lastEvolutionTickAt = atDate;
+      lastEvolutionTickResult = { status: 'skipped_locked', at: atDate.toISOString() };
+      return;
+    }
+    inFlight.add('evolution_tick');
+    lastEvolutionTickAt = atDate;
+    const finish = (status, payload = {}) => {
+      lastEvolutionTickResult = { status, at: atDate.toISOString(), chain: tick.chain, ...payload };
+      if (payload.error) lastError = payload.error;
+      inFlight.delete('evolution_tick');
+      try {
+        fs.rmSync(lockFile, { force: true });
+      } catch {
+        /* 锁清理失败不阻塞调度 */
+      }
+    };
+    try {
+      const result = runEvolutionTick
+        ? runEvolutionTick(workDir, { chain: tick.chain, now: atDate, trigger: 'schedule' })
+        : { status: 'unsupported', reason: '未注入 runEvolutionTick' };
+      // 进化 tick 是异步链路（含 Git 提交与账本），必须等 Promise 结束再释放锁。
+      if (result && typeof result.then === 'function') {
+        result.then((value) => finish('ran', { result: value })).catch((error) => {
+          finish('error', { error: String(error?.message ?? error) });
+        });
+      } else {
+        finish('ran', { result });
+      }
+    } catch (error) {
+      finish('error', { error: String(error?.message ?? error) });
+    }
+  }
 
   function rememberLastRuns() {
     for (const job of config?.jobs ?? []) {
@@ -63,6 +127,7 @@ export function createScheduler({
   function tick(at = now()) {
     if (!config || config.mode !== 'active') return;
     const atDate = new Date(at);
+    maybeRunEvolutionTick(atDate);
     for (const job of timedJobs()) {
       const due = latestRunAtOrBefore(job, atDate, config.timezone);
       if (!due) continue;
@@ -157,6 +222,12 @@ export function createScheduler({
       timerRunning: Boolean(timer),
       watcherRunning: Boolean(watcher),
       last_error: lastError,
+      evolution: {
+        enabled: Boolean(config && evolutionTickConfig(config).enabled),
+        mode: readJson(workPaths(workDir).evolutionConfig, null)?.mode ?? 'off',
+        last_run: lastEvolutionTickResult,
+        skipped_locked: evolutionSkippedLocked,
+      },
       next: config ? planSchedule(config, now(), config.preview_count) : null,
       config: config ? JSON.parse(JSON.stringify(config)) : null,
     };

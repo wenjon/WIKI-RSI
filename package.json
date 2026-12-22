@@ -25,6 +25,9 @@
     "sync": "node src/commands/sync.mjs",
     "guideline": "node src/commands/guideline.mjs",
     "agent": "node src/commands/agent.mjs",
-    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs tests/v09-joint.test.mjs tests/v09-portal.test.mjs tests/v09-decision.test.mjs tests/v09-workflow.test.mjs"
+    "evolution": "node src/commands/evolution.mjs",
+    "auth": "node src/commands/auth.mjs",
+    "meta": "node src/commands/meta.mjs",
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs tests/v09-joint.test.mjs tests/v09-portal.test.mjs tests/v09-decision.test.mjs tests/v09-workflow.test.mjs tests/evolution-ledger.test.mjs tests/evolution-loop.test.mjs tests/auth.test.mjs"
   }
 }

@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "generated_at": "2026-12-20T00:00:00.000Z",
+  "description": "A1 链 1 夹具：审核反馈 → L1 硬规则候选。只用于离线挖掘，不读取 holdout.json。",
+  "current_rule": {
+    "rule_id": "meta-alias-max-len",
+    "type": "alias_max_len",
+    "value": 48,
+    "version": 1
+  },
+  "feedback": [
+    {
+      "feedback_id": "fb-0001",
+      "space_id": "root",
+      "candidate_id": "cand-01",
+      "gap_type": "alias_missing",
+      "decision": "reject",
+      "reason_code": "alias_too_long",
+      "reviewer": "owner",
+      "alias": "电子稳定程序车身姿态协同控制单元",
+      "alias_length": 52
+    },
+    {
+      "feedback_id": "fb-0002",
+      "space_id": "root",
+      "candidate_id": "cand-02",
+      "gap_type": "alias_missing",
+      "decision": "modify",
+      "reason_code": "alias_too_long",
+      "reviewer": "maintainer",
+      "alias": "整车热管理冷却液回路压力温度联合标定规格说明",
+      "alias_length": 60
+    },
+    {
+      "feedback_id": "fb-0003",
+      "space_id": "root",
+      "candidate_id": "cand-03",
+      "gap_type": "alias_missing",
+      "decision": "reject",
+      "reason_code": "alias_too_long",
+      "reviewer": "owner",
+      "alias": "电池热失控预警与主动降温联动控制策略",
+      "alias_length": 56
+    },
+    {
+      "feedback_id": "fb-0004",
+      "space_id": "root",
+      "candidate_id": "cand-04",
+      "gap_type": "alias_missing",
+      "decision": "reject",
+      "reason_code": "alias_too_long",
+      "reviewer": "maintainer",
+      "alias": "制动能量回收与液压助力协同控制参数表",
+      "alias_length": 50
+    },
+    {
+      "feedback_id": "fb-0005",
+      "space_id": "root",
+      "candidate_id": "cand-05",
+      "gap_type": "alias_missing",
+      "decision": "reject",
+      "reason_code": "alias_conflict",
+      "reviewer": "owner",
+      "alias": "副车架异响",
+      "alias_length": 40
+    },
+    {
+      "feedback_id": "fb-0006",
+      "space_id": "root",
+      "candidate_id": "cand-06",
+      "gap_type": "alias_missing",
+      "decision": "accept",
+      "reason_code": "alias_ok",
+      "reviewer": "maintainer",
+      "alias": "空调除霜风门卡滞",
+      "alias_length": 30
+    },
+    {
+      "feedback_id": "fb-0007",
+      "space_id": "root",
+      "candidate_id": "cand-07",
+      "gap_type": "broken_link",
+      "decision": "reject",
+      "reason_code": "unsafe_create",
+      "reviewer": "owner",
+      "alias": "车内噪声",
+      "alias_length": 12
+    },
+    {
+      "feedback_id": "fb-0008",
+      "space_id": "root",
+      "candidate_id": "cand-08",
+      "gap_type": "stale_content",
+      "decision": "modify",
+      "reason_code": "stale_needs_review",
+      "reviewer": "maintainer",
+      "alias": "冷却液规格",
+      "alias_length": 20
+    }
+  ]
+}

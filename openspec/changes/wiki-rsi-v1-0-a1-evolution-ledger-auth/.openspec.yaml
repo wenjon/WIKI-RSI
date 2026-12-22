@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-23
+goal: 阶段 A1：进化账本与认证地基（fail-closed auth、账本协议、两条夹具闭环、调度顶层键、G3/G8 修复）
+skip_specs: true

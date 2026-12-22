@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "frozen_at": "2026-12-20T00:00:00.000Z",
+  "description": "A1 链 1 冻结留出集：只用于离线回放，不参与挖掘；checksum 由 entries 的 canonical 序列化计算。",
+  "rule": {
+    "rule_id": "meta-alias-max-len",
+    "type": "alias_max_len"
+  },
+  "checksum": "sha256:3af99f39349ef3d4193df8ba86da4f576fc2312d5c774284c4fcfb23a6432d87",
+  "entries": [
+    { "feedback_id": "ho-001", "decision": "accept", "reason_code": "alias_ok", "alias": "电子稳定程序车身姿态协同控制单元", "alias_length": 52, "reviewer": "owner" },
+    { "feedback_id": "ho-002", "decision": "accept", "reason_code": "alias_ok", "alias": "整车热管理冷却液回路压力温度联合标定规格说明", "alias_length": 60, "reviewer": "maintainer" },
+    { "feedback_id": "ho-003", "decision": "accept", "reason_code": "alias_ok", "alias": "电池热失控预警与主动降温联动控制策略", "alias_length": 56, "reviewer": "owner" },
+    { "feedback_id": "ho-004", "decision": "accept", "reason_code": "alias_ok", "alias": "制动能量回收与液压助力协同控制参数表", "alias_length": 50, "reviewer": "maintainer" },
+    { "feedback_id": "ho-005", "decision": "accept", "reason_code": "alias_ok", "alias": "增程器启动与电池荷电状态协同策略说明", "alias_length": 58, "reviewer": "owner" },
+    { "feedback_id": "ho-006", "decision": "accept", "reason_code": "alias_ok", "alias": "空调除霜风门卡滞", "alias_length": 30, "reviewer": "maintainer" },
+    { "feedback_id": "ho-007", "decision": "accept", "reason_code": "alias_ok", "alias": "副车架衬套刚度", "alias_length": 40, "reviewer": "owner" },
+    { "feedback_id": "ho-008", "decision": "reject", "reason_code": "alias_conflict", "alias": "热管理冷却液回路", "alias_length": 35, "reviewer": "maintainer" },
+    { "feedback_id": "ho-009", "decision": "reject", "reason_code": "alias_conflict", "alias": "制动液压助力参数表", "alias_length": 42, "reviewer": "owner" },
+    { "feedback_id": "ho-010", "decision": "reject", "reason_code": "alias_conflict", "alias": "电池热失控预警策略", "alias_length": 45, "reviewer": "maintainer" },
+    { "feedback_id": "ho-011", "decision": "reject", "reason_code": "alias_too_long", "alias": "整车热管理冷却液回路压力温度联合标定规格说明补充附录与修订记录汇总页", "alias_length": 70, "reviewer": "owner" },
+    { "feedback_id": "ho-012", "decision": "modify", "reason_code": "alias_ok", "alias": "座椅加热档位", "alias_length": 24, "reviewer": "maintainer" }
+  ]
+}

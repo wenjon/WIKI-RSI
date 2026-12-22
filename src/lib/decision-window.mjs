@@ -15,8 +15,11 @@
  */
 import path from 'node:path';
 import { readJson, writeJson, workPaths } from './state.mjs';
-import { readCandidates } from './candidates.mjs';
+import { appendCandidate, buildCandidate, readCandidates, updateCandidate } from './candidates.mjs';
 import { readBatches, rollbackBatch } from './pageops.mjs';
+import { gateCandidates } from './gates.mjs';
+import { loadStore } from './store.mjs';
+import { loadGlossary } from './glossary.mjs';
 import { readLatestGapDiff } from './scanner.mjs';
 import { auditAction, resolveRole } from './users.mjs';
 import { createMaterialRequest, readMaterialRequests } from './material-request.mjs';
@@ -32,7 +35,8 @@ export const AUTO_UPDATE_THRESHOLD = 0.9;
 const ITEM_ACTIONS = {
   auto_updated: ['approve', 'reject', 'ignore'],
   manual_decision_required: ['approve', 'reject', 'modify', 'request-material', 'ignore'],
-  still_missing: ['request-material', 'ignore'],
+  // G3（v1.0 A1）：still_missing 允许 approve，批准后生成候选进入审核队列，而不是只写审计。
+  still_missing: ['approve', 'request-material', 'ignore'],
 };
 
 /** 已处理（不再进入窗口）的决策状态；历史仍保留在状态文件与审计里。 */
@@ -163,6 +167,26 @@ function readGaps(workDir) {
     gaps.push(gap);
   }
   return gaps;
+}
+
+/** G3：为已批准的缺口生成确定性候选，重复批准不会生成重复候选。 */
+function generateCandidateForGap(workDir, gap) {
+  const existing = readCandidates(workDir);
+  const sameGap = existing.find((candidate) => candidate.gap_id === gap.gap_id && candidate.status !== 'rejected') ?? null;
+  if (sameGap) return { candidate: sameGap, created: false };
+  const numeric = existing
+    .map((candidate) => Number(String(candidate.candidate_id ?? '').match(/cand-(\d+)/)?.[1] ?? 0))
+    .filter((value) => Number.isFinite(value));
+  const nextIndex = (numeric.length ? Math.max(...numeric) : 0);
+  const store = loadStore(workDir);
+  const glossary = loadGlossary(workDir);
+  const candidate = buildCandidate(gap, store, glossary, nextIndex);
+  candidate.created_by = 'decision_approved';
+  candidate.decision_ref = gap.gap_id;
+  const gate = gateCandidates([candidate], { store, glossary })[0] ?? null;
+  if (gate) candidate.gate = gate;
+  appendCandidate(workDir, candidate);
+  return { candidate, created: true };
 }
 
 function describeCandidate(candidate) {
@@ -428,6 +452,37 @@ export function applyDecisionAction(workDir, {
       effect.batch_id = rolledBack?.batch_id ?? item.batch_id;
     } catch (error) {
       throw fail(`撤回这次自动更新没有成功（批次 ${item.batch_id}）：${error?.message ?? error}`, 'ROLLBACK_FAILED', { batch_id: item.batch_id });
+    }
+  }
+
+  // G3（v1.0 A1）：批准必须落库并进入审核队列，不再只写审计。
+  // - 已存在的 pending/手动候选 → 置为 approved，供 npm run apply 消费；
+  // - still_missing 的缺口 → 生成确定性候选（pending），进入决策窗口的候选队列；
+  // - 已 applied 的候选 → 仅确认，不改状态（避免覆盖批次）。
+  if (action === 'approve') {
+    if (item.kind === 'candidate') {
+      const candidate = readCandidates(workDir).find((entry) => entry.candidate_id === item.id) ?? null;
+      if (!candidate) throw fail(`候选已不存在：${item.id}`, 'NOT_FOUND');
+      if (candidate.status === 'pending') {
+        updateCandidate(workDir, {
+          ...candidate,
+          status: 'approved',
+          approved_at: nowDate.toISOString(),
+          approved_by: resolved.actor,
+        });
+        effect.candidate_id = candidate.candidate_id;
+        effect.candidate_status = 'approved';
+      } else {
+        effect.candidate_id = candidate.candidate_id;
+        effect.candidate_status = candidate.status;
+      }
+    } else {
+      const gap = readGaps(workDir).find((entry) => entry.gap_id === item.id) ?? null;
+      if (!gap) throw fail(`缺口已不存在：${item.id}`, 'NOT_FOUND');
+      const { candidate, created } = generateCandidateForGap(workDir, gap);
+      effect.candidate_id = candidate.candidate_id;
+      effect.candidate_created = created;
+      effect.candidate_status = candidate.status;
     }
   }
 

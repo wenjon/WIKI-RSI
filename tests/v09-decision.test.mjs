@@ -181,7 +181,8 @@ test('决策窗口按三类状态投影，计数与候选/缺口一致', () => w
   const rejectedGap = window.items.find((item) => item.id === 'gap:rejected');
   assert.equal(rejectedGap.state, 'still_missing');
   assert.equal(rejectedGap.kind, 'gap');
-  assert.deepEqual(rejectedGap.actions, ['request-material', 'ignore']);
+  // v1.0 A1（G3）：still_missing 允许 approve —— 批准后生成候选进入审核队列。
+  assert.deepEqual(rejectedGap.actions, ['approve', 'request-material', 'ignore']);
   assert.equal(rejectedGap.can_auto_update, false);
   assert.equal(rejectedGap.material_request_id, null);
   assert.equal(rejectedGap.title.includes('缺少别名'), true);
@@ -246,6 +247,43 @@ test('已处理项不再进入窗口：忽略不留尾巴，驳回回到仍有�
   assert.notEqual(ignoreAudit, undefined);
   assert.equal(ignoreAudit.object, 'cand-ignore');
   assert.equal(ignoreAudit.result, 'ok');
+}), );
+
+test('G3：still_missing 缺口批准后生成候选并进入审核队列（幂等）', () => withWork((dir) => {
+  writeGaps(dir, [
+    { gap_id: 'gap:g3', gap_type: 'alias_missing', page_id: 'coolant-spec', target: '冷却液', created_at: '2026-12-19T00:00:00.000Z' },
+  ]);
+  const first = buildDecisionWindow(dir);
+  const item = first.items.find((entry) => entry.id === 'gap:g3');
+  assert.equal(item.state, 'still_missing');
+  assert.deepEqual(item.actions, ['approve', 'request-material', 'ignore']);
+
+  const approved = applyDecisionAction(dir, { itemId: 'gap:g3', action: 'approve', actor: 'owner' });
+  assert.equal(approved.effect.candidate_created, true);
+  assert.ok(approved.effect.candidate_id);
+  const candidates = readCandidates(dir);
+  const created = candidates.find((candidate) => candidate.candidate_id === approved.effect.candidate_id);
+  assert.ok(created, '批准后候选必须落库到 staging');
+  assert.equal(created.gap_id, 'gap:g3');
+  assert.equal(created.operation, 'ADD_ALIAS');
+  assert.equal(created.proposed_value.alias, '冷却液');
+  assert.equal(created.status, 'pending');
+  assert.equal(created.created_by, 'decision_approved');
+  assert.equal(created.decision_ref, 'gap:g3');
+
+  const second = buildDecisionWindow(dir);
+  assert.equal(second.items.some((entry) => entry.id === 'gap:g3'), false, '缺口已转为候选，不再以 still_missing 出现');
+  assert.equal(second.items.find((entry) => entry.id === approved.effect.candidate_id).state, 'manual_decision_required');
+
+  // 批准该候选 → approved，供 apply 消费。
+  const candidateApproved = applyDecisionAction(dir, { itemId: approved.effect.candidate_id, action: 'approve', actor: 'owner' });
+  assert.equal(candidateApproved.effect.candidate_status, 'approved');
+  assert.equal(readCandidates(dir).find((candidate) => candidate.candidate_id === approved.effect.candidate_id).status, 'approved');
+
+  // 幂等：缺口转候选后不会再生成第二个候选；候选已 approved 时再批准也只确认不改状态。
+  assert.equal(readCandidates(dir).filter((candidate) => candidate.gap_id === 'gap:g3').length, 1);
+  const third = buildDecisionWindow(dir);
+  assert.equal(third.items.some((entry) => entry.id === 'gap:g3'), false);
 }), );
 
 test('自动更新边界由门禁、回归与置信度三者共同决定', () => withWork((dir) => {

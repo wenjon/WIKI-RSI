@@ -24,7 +24,19 @@ import { applyOnlineGuideline, loadEffectiveEnterprisePolicy } from '../lib/guid
 import { agentQuery } from '../lib/agent-query.mjs';
 import { runEnterpriseAgentLoop, readAgentRuns } from '../lib/agent-loop.mjs';
 import { ingestAll } from '../lib/ingest.mjs';
-import { auditAction, identityView, requireSystemRole, resolveRole } from '../lib/users.mjs';
+import { auditAction, identityView, readUsers, resolveRole } from '../lib/users.mjs';
+import {
+  assertAuthConfig,
+  authenticate,
+  authorize,
+  createSessionToken,
+  externalMountsFromRegistry,
+  readAuthConfig,
+  requireAuthorize,
+  spacesFromRegistry,
+  verifyPassword,
+} from '../lib/auth.mjs';
+import crypto from 'node:crypto';
 import {
   loadRagConfig,
   saveRagConfig,
@@ -47,6 +59,7 @@ import {
   MAX_UPLOAD_BYTES,
 } from '../lib/material-request.mjs';
 import { readNotifications, escalateDueNotifications, notifyAutoUpdated, notificationConfig, saveNotificationConfig } from '../lib/notify.mjs';
+import { runEvolutionTick } from '../lib/evolution.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_DIR = path.resolve(HERE, '..', 'ui');
@@ -57,7 +70,73 @@ const host = '127.0.0.1';
 
 ensureWork(workDir, { reset: false });
 const p = workPaths(workDir);
-const scheduler = createScheduler({ workDir, enableFullScan: true });
+
+// v1.0 A1：启动时认证 fail-closed。demo 只允许“单库 + localhost + 无外部挂载”；
+// local 模式必须配置 scrypt 口令与 session_secret。`--check-auth` 只检查后退出。
+let authConfig = null;
+try {
+  authConfig = assertAuthConfig(workDir, {
+    host,
+    spaces: spacesFromRegistry(workDir),
+    externalMounts: externalMountsFromRegistry(workDir),
+  });
+} catch (error) {
+  console.error(`认证配置无效（fail-closed，服务不启动）：${error?.message ?? error}`);
+  if (Array.isArray(error?.violations) && error.violations.length) {
+    for (const violation of error.violations) console.error(`- [${violation.code}] ${violation.detail}`);
+  }
+  process.exit(1);
+}
+if (flags['check-auth'] === true) {
+  console.log(`认证配置有效（mode=${authConfig.mode}${authConfig.mode === 'demo' ? '，demo 三条件同时成立' : ''}）`);
+  process.exit(0);
+}
+
+function sessionSecret() {
+  const config = readAuthConfig(workDir);
+  if (typeof config.session_secret === 'string' && config.session_secret.trim()) return config.session_secret.trim();
+  const envSecret = typeof process.env.WIKI_RSI_TOKEN === 'string' ? process.env.WIKI_RSI_TOKEN.trim() : '';
+  return envSecret || null;
+}
+
+function csrfForToken(token) {
+  const secret = sessionSecret();
+  if (!secret || !token) return null;
+  return crypto.createHmac('sha256', secret).update(`csrf:${token}`).digest('hex');
+}
+
+function bearerFromRequest(req) {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  return token || null;
+}
+
+/** 请求级认证：local 无法认证 → 401；demo 保持 v0.9 声明身份语义。 */
+function authenticateRequest(req, res, url) {
+  try {
+    const declared = req.headers['x-wiki-actor'] ?? url.searchParams.get('actor') ?? null;
+    const headers = { ...req.headers };
+    if (declared) headers['x-wiki-actor'] = String(declared);
+    return authenticate(workDir, {
+      headers,
+      host,
+      spaces: spacesFromRegistry(workDir),
+      externalMounts: externalMountsFromRegistry(workDir),
+      auth: readAuthConfig(workDir),
+    });
+  } catch (error) {
+    sendJson(res, 401, { error: error.message, code: error.code ?? 'UNAUTHENTICATED' });
+    return null;
+  }
+}
+
+const scheduler = createScheduler({
+  workDir,
+  enableFullScan: true,
+  // v1.0 A1：进化 tick 由调度器按 evolution_tick 配置触发，mode=off 时引擎自身零写。
+  runEvolutionTick: (dir, options = {}) => runEvolutionTick(dir, { ...options, trigger: options.trigger ?? 'scheduler' }),
+});
 try {
   scheduler.start();
 } catch (error) {
@@ -360,17 +439,75 @@ function buildCandidateDiff(workDir, candidate) {
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/health') {
-    return sendJson(res, 200, { ok: true, version: '0.9.0', head: head(workDir), work_dir: workDir, port, portal: `http://${host}:${port}/portal` });
+    const config = readAuthConfig(workDir);
+    return sendJson(res, 200, {
+      ok: true,
+      version: '0.9.0',
+      head: head(workDir),
+      work_dir: workDir,
+      port,
+      portal: `http://${host}:${port}/portal`,
+      auth_mode: config.mode,
+    });
+  }
+
+  // v1.0 A1：local 模式登录换取 Bearer 会话 token（不使用 Cookie，故 CSRF 风险面最小）。
+  if (req.method === 'POST' && route === '/api/auth/login') {
+    const config = readAuthConfig(workDir);
+    if (config.mode !== 'local') {
+      return sendJson(res, 409, { error: 'demo 模式不接受口令登录（声明身份即可）', code: 'AUTH_MODE_VIOLATION' });
+    }
+    const body = await parseBody(req, res);
+    if (!body) return;
+    const actorIdInput = typeof body.actor === 'string' ? body.actor.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!actorIdInput || !password) {
+      return sendJson(res, 400, { error: '登录需要 actor 与 password', code: 'AUTH_CONFIG_INVALID' });
+    }
+    const users = readUsers(workDir);
+    const actorRecord = users.actors.find((actor) => actor.id === actorIdInput);
+    if (!actorRecord || !actorRecord.scrypt) {
+      return sendJson(res, 401, { error: 'actor 或口令不正确', code: 'UNAUTHENTICATED' });
+    }
+    if (!verifyPassword(password, actorRecord.scrypt)) {
+      return sendJson(res, 401, { error: 'actor 或口令不正确', code: 'UNAUTHENTICATED' });
+    }
+    const session = createSessionToken(workDir, { actorId: actorRecord.id });
+    auditAction(workDir, { actor: actorRecord.id, action: 'auth.login', result: 'ok' });
+    return sendJson(res, 200, {
+      ok: true,
+      mode: 'local',
+      token: session.token,
+      expires_at: session.expires_at,
+      csrf_token: csrfForToken(session.token),
+      actor: { id: actorRecord.id, role: actorRecord.role, name: actorRecord.name },
+    });
+  }
+
+  const requestAuth = authenticateRequest(req, res, url);
+  if (!requestAuth) return;
+  // local 模式下所有变更请求必须携带与 Bearer token 绑定的 CSRF token（无状态 HMAC，不落盘）。
+  if (authConfig.mode === 'local' && !['GET', 'HEAD'].includes(req.method)) {
+    const providedCsrf = typeof req.headers['x-csrf-token'] === 'string' ? req.headers['x-csrf-token'] : '';
+    const expectedCsrf = csrfForToken(bearerFromRequest(req) ?? '');
+    if (!providedCsrf || !expectedCsrf || providedCsrf !== expectedCsrf) {
+      return sendJson(res, 403, { error: 'CSRF 校验失败：local 模式的变更请求必须携带 x-csrf-token', code: 'CSRF_FAILED' });
+    }
   }
   // v0.9 双角色：请求方身份（比赛阶段由 query/header 指定，缺省为配置 default_role = system）
-  const actorId = req.headers['x-wiki-actor'] ?? url.searchParams.get('actor') ?? null;
+  const actorId = requestAuth.actor;
   if (req.method === 'GET' && route === '/api/whoami') {
-    return sendJson(res, 200, identityView(workDir, actorId));
+    return sendJson(res, 200, {
+      ...identityView(workDir, actorId),
+      identity_strength: requestAuth.identity_strength,
+      identity_source: requestAuth.identity_source,
+      auth_mode: authConfig.mode,
+    });
   }
   // 治理动作守卫：默认 system 角色，故 v0.1–v0.8 既有调用路径行为不变。
   const guardGovernance = (action) => {
     try {
-      requireSystemRole(workDir, actorId, action);
+      requireAuthorize(workDir, { actor: actorId, action, space: 'root' });
       return true;
     } catch (error) {
       sendJson(res, 403, { error: error.message, code: error.code ?? 'FORBIDDEN_ROLE' });
@@ -777,6 +914,13 @@ async function handleApi(req, res, url) {
     const body = await parseBody(req, res);
     if (!body) return;
     const user = resolveRole(workDir, actorId);
+    const space = typeof body.space_id === 'string' && body.space_id.trim()
+      ? body.space_id.trim()
+      : (url.searchParams.get('space') || 'root');
+    const authz = authorize(workDir, { actor: actorId, action: 'material-request.create', space, auth: authConfig });
+    if (!authz.allowed) {
+      return sendJson(res, 403, { error: `无权在空间 ${space} 发起资料请求`, code: authz.reason });
+    }
     // 发起权：business 只能为自己发起（owner 固定本人）；system 可代发起，需记录代理关系。
     const isBusiness = user.role === 'business';
     const owner = body.owner ?? (isBusiness ? user.actor : 'owner');
@@ -813,6 +957,13 @@ async function handleApi(req, res, url) {
       const user = resolveRole(workDir, actorId);
       const body = await parseBody(req, res, { maxBytes: MAX_JSON_BODY_BYTES });
       if (!body) return;
+      const space = typeof body.space_id === 'string' && body.space_id.trim()
+        ? body.space_id.trim()
+        : (url.searchParams.get('space') || 'root');
+      const authz = authorize(workDir, { actor: actorId, action: 'material.upload', space, auth: authConfig });
+      if (!authz.allowed) {
+        return sendJson(res, 403, { error: `无权在空间 ${space} 上传资料`, code: authz.reason });
+      }
       const delegated = body.delegated === true;
       if (user.role !== 'business' && !(user.role === 'system' && delegated)) {
         return sendJson(res, 403, {
@@ -900,6 +1051,11 @@ async function handleApi(req, res, url) {
       const user = resolveRole(workDir, actorId);
       const target = getMaterialRequest(workDir, requestId);
       if (!target) return sendJson(res, 404, { error: `资料请求不存在：${requestId}`, code: 'NOT_FOUND' });
+      const space = target.space_id ?? (url.searchParams.get('space') || 'root');
+      const authz = authorize(workDir, { actor: actorId, action: 'material-request.cancel', space, auth: authConfig });
+      if (!authz.allowed) {
+        return sendJson(res, 403, { error: `无权取消空间 ${space} 的资料请求`, code: authz.reason });
+      }
       if (user.role !== 'system' && target.owner !== user.actor) {
         return sendJson(res, 403, { error: '只能取消自己发起的资料请求', code: 'FORBIDDEN_ROLE' });
       }

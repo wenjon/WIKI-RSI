@@ -6,7 +6,7 @@
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
-> v1.0 状态（2026-12-23）：子知识库递归与自我进化的**设计草案与 OpenSpec 规格已提交**（[docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)），**实现尚未开始**。本文命令清单只列已落地能力；`spaces / evolution / usage / intel / deliverable / export / smartness / meta` 等 v1.0 命令目前不可用，默认配置与 v0.9 行为逐字节一致。
+> v1.0 状态（2026-12-23）：**阶段 A1（进化账本 + 双链闭环 + 空间认证）已落地**，`evolution / meta / auth` 命令可用，默认 `evolution.mode=off` 与 `auth.mode=demo`（三条件同时成立时），不改变 v0.9 默认行为；子知识库递归（A2）仍只有设计与 OpenSpec 规格（[docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)）。`spaces / usage / intel / deliverable / export / smartness` 等 v1.0 命令仍不可用。
 
 公开仓库：<https://github.com/wenjon/WIKI-RSI>
 
@@ -54,6 +54,17 @@ npm run scan -- full --resume                      # 从检查点续扫
 # 10) 业务用户门户（v0.9）
 # 浏览器访问 http://127.0.0.1:8787/portal
 curl http://127.0.0.1:8787/api/decision-window      # 决策窗口投影（三类状态）
+
+# 11) 进化账本与双链（v1.0 A1）
+npm run evolution -- status                        # 模式、事件数、verify 与 A3 授权
+npm run evolution -- verify                        # 校验哈希链/seq/批次配对/A3/manifest
+npm run evolution -- tick --chain feedback          # 反馈链挖掘 L1 元规则并冻结留出集验证
+npm run evolution -- tick --chain gap               # 缺口链：扫描缺口 → 候选 → 账本提案
+npm run evolution -- pause                          # 暂停开关（mode 保持，paused=true）
+npm run evolution -- grant --object meta_l1_rule --space root --by maintainer
+npm run meta -- status                             # 只读查看元规则与最近元层批次
+npm run auth -- check                              # 认证姿态检查（demo/local）
+node src/commands/serve.mjs --check-auth           # 启动前只校验认证配置，不起服务
 ```
 
 `npm run demo` 会依次做：
@@ -421,6 +432,40 @@ npm run structure -- verify [--work <dir>] [--json]
 
 `mode` 只能是 `manual` 或 `active`；`timezone` 是 IANA 时区（默认 `Asia/Shanghai`）；`preview_count` 控制预览条数；每个 job 必须有唯一 `id`、已知 `tier`（`quick`/`nightly`/`deep`）、触发方式（`on_change`/`daily`/`weekly`）、`enabled`、`scope`、`requires_llm` 和正数预算。每日/每周任务还要 `local_time`，每周任务还要 `by_day`（`SUN`..`SAT`）。
 
+### 进化账本与双链（v1.0 A1）
+
+v1.0 把「自我进化」从设计变成可验证的最小闭环。默认关闭：`state/evolution-config.json` 不存在或 `mode=off` 时，tick 不写任何文件，v0.9 行为逐字节不变。
+
+| 开关 | 行为 |
+| --- | --- |
+| `off`（默认） | 零附加文件；`evolution tick` 返回 `disabled` |
+| `observe` | 只记录候选与验证结果到账本，不产生任何应用 |
+| `assist` | 生成提案并停在人工裁决；`maintainer`（system 角色）接受后才应用 |
+| `governed_auto` | 有 A3 授权时自动应用并留痕；无授权返回 `a3_not_granted`，绝不偷偷写 |
+| `paused=true` | 杀开关：无论 mode 多高都立即停手 |
+
+两条链共用同一本账本：
+
+1. **反馈链（feedback）**：`fixtures/evolution/feedback.json` 的 8 条人工反馈 → 确定性挖掘 L1 元规则候选（`meta-alias-max-len` 48→64）→ 在冻结留出集 `fixtures/evolution/holdout.json` 上回放，三指标（修改率下降、误拦率不上升、安全违规为 0）全部通过才成为提案。
+2. **缺口链（gap）**：复用既有 `detect → propose → gate`，把扫描产生的待决候选包装成进化提案；接受后走原回归门禁应用，批次可回滚。
+
+接受元规则提案会生成 `kind:"meta"` 批次（改 `meta/rules.json` + 追加 `wiki/log.md` + Git commit），候选提案走原有页面批次；两者都先写 `applied`（`commit=null`），成功后补 `apply_confirmed`，失败补 `apply_failed`，因此崩溃后可 `reconcile` 恢复。
+
+账本（`.work/state/evolution-ledger.jsonl`）的关键契约：
+
+- 事件哈希 `sha256(canonical event)` 串成链，全局 `seq` 单调，创世 `prev_hash=null`；`NONDETERMINISTIC_FIELDS` 白名单外的字段才参与比较。
+- 写入用 `O_EXCL` 锁 + 60 秒 TTL 接管（接管写 `lock_takeover`）；账本不可写时 `LEDGER_UNWRITABLE` fail-closed，绝不放行应用。
+- `verify` 六类问题：链断裂、seq 重复/空洞、`applied` 未配对、批次缺失、A3 越权、manifest 不一致；`replay` 从账本重建记录并要求 `replay_equal`。
+- 观察窗：应用后按 `outcome_window_ms` 记录 `retained / rolled_back / insufficient_data`；判 `rolled_back` 会真正回滚批次再记账。
+- 调度器新增顶层 `schedule.evolution_tick`（默认 `enabled=false`，`interval_minutes=60`，`chain=feedback`），仅在 `mode=active`、`enabled=true` 且 `evolution.mode != off` 时按间隔执行；用 `state/evolution.lock` 互斥，抢不到记 `skipped_locked`。
+- **G3 行为变更**：决策窗口的 `still_missing` 缺口新增 `approve`，批准后会生成 pending 候选进入审核队列（幂等），不再只能「请求资料 / 忽略」。
+
+认证与空间授权（默认不改既有体验）：
+
+- `auth.mode=demo` 需三条件同时成立：无子空间、只监听 localhost、无外部挂载；demo 下允许 `x-wiki-actor` 头，但明确标 `identity_strength=demo`。
+- `auth.mode=local` 需 scrypt 密码哈希 + `session_secret`，登录发短期 token；`local` 下非 GET 写操作必须带与 token 绑定的 `x-csrf-token`（HMAC-SHA256），伪造 `x-wiki-actor` 一律拒绝。
+- 资料请求的创建/上传/取消都过 `authorize(space)`：`business` 只能看自己空间，子空间默认拒绝，外部挂载只读；越权返回 `403` + `FORBIDDEN_SPACE/SPACE_READ_ONLY/...`。
+
 ### 置信度与审核策略
 
 候选置信度默认由三个可复算分量合成（权重来自生效策略包，默认值与旧版一致）：
@@ -486,7 +531,11 @@ npm run structure -- status   # v0.7 查看清单、新鲜度与完整性
 npm run structure -- verify   # v0.7 校验文件 sha256 与篡改/缺失
 npm run scan -- full          # v0.9 手动触发一次全量扫描（分片 + 检查点）
 npm run scan -- full --resume # v0.9 从检查点续扫
-npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归与企业工作流测试
+npm run evolution -- status   # v1.0 A1 进化账本模式、事件数与 verify 摘要
+npm run evolution -- verify   # v1.0 A1 校验哈希链、批次配对、A3 授权与 manifest
+npm run meta -- status        # v1.0 A1 只读查看元规则与最近元层批次
+npm run auth -- check         # v1.0 A1 认证配置与 demo 三条件检查
+npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归、企业工作流与 v1.0 A1 账本/认证/进化闭环
 ```
 
 运行环境：Node.js ≥ 20（本机验证为 v25.7.0），**零运行时依赖**，不需要 `npm install` 安装业务包。

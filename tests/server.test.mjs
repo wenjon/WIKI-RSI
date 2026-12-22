@@ -53,6 +53,12 @@ test('HTTP 控制台：静态页、健康检查、状态与问答 API', async ()
     const health = await fetch(`${BASE}/api/health`).then((r) => r.json());
     assert.equal(health.ok, true);
     assert.equal(health.port, PORT);
+    assert.equal(health.auth_mode, 'demo');
+
+    const whoami = await fetch(`${BASE}/api/whoami`).then((r) => r.json());
+    assert.equal(whoami.identity_strength, 'demo');
+    assert.equal(whoami.auth_mode, 'demo');
+    assert.equal(whoami.role, 'system');
 
     const state = await fetch(`${BASE}/api/state`).then((r) => r.json());
     assert.equal(state.counts.pages, 16);
@@ -92,6 +98,15 @@ test('HTTP 控制台：静态页、健康检查、状态与问答 API', async ()
 
     const missing = await fetch(`${BASE}/api/query?q=${encodeURIComponent('12V 蓄电池亏电怎么排查')}`).then((r) => r.json());
     assert.equal(missing.coverage_gap, true);
+
+    // v1.0 A1 G8：资料请求走 authorize(space)；未授权子空间必须被拒绝。
+    const crossSpace = await fetch(`${BASE}/api/material-requests`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-wiki-actor': 'owner' },
+      body: JSON.stringify({ title: '跨空间资料', space_id: 'warehouse' }),
+    });
+    assert.equal(crossSpace.status, 403);
+    assert.equal((await crossSpace.json()).code, 'FORBIDDEN_SPACE');
 
     const badReview = await fetch(`${BASE}/api/review`, {
       method: 'POST',

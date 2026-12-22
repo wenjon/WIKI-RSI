@@ -13,6 +13,18 @@ export const DEFAULT_SCHEDULE = {
     lock_minutes: 30,
     budget: { max_pages: 200, max_minutes: 10, max_llm_calls: 0 },
   },
+  // v1.0 A1：两个独立于 jobs[] 的顶层任务，默认关闭。
+  // evolution_tick 只生成候选不自动应用；intel_watch 在 A1 仅占位与校验，不抓取。
+  evolution_tick: {
+    enabled: false,
+    interval_minutes: 60,
+    chain: 'feedback',
+  },
+  intel_watch: {
+    enabled: false,
+    interval_minutes: 360,
+    offline: true,
+  },
   jobs: [
     {
       id: 'incremental',
