@@ -141,6 +141,7 @@ export function createMaterialRequest(workDir, {
   candidate_id = null,
   owner = 'owner',
   actor = null,
+  delegated = false,
   now = new Date(),
 } = {}) {
   const cleanTitle = textOr(title, null);
@@ -162,6 +163,8 @@ export function createMaterialRequest(workDir, {
     query: textOr(query, null),
     candidate_id: textOr(candidate_id, null),
     owner: textOr(owner, 'owner'),
+    // 代发起：系统用户为他人创建时为 true；业务用户自建恒为 false。
+    delegated: Boolean(delegated),
     status: 'requested',
     created_at: at,
     updated_at: at,
@@ -228,6 +231,7 @@ export function createMaterialRequest(workDir, {
       gap_id: request.gap_id,
       decision_item_id: request.decision_item_id,
       owner: request.owner,
+      delegated: request.delegated,
       due_at: dueAt,
       notifications: request.notifications,
     },

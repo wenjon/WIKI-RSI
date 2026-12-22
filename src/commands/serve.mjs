@@ -517,6 +517,8 @@ async function handleApi(req, res, url) {
     }
   }
   if (req.method === 'GET' && route === '/api/scan/full/checkpoint') {
+    // 检查点含扫描进度与中断原因，属治理信息：与 scan.full 同权限，避免业务用户读取运维细节。
+    if (!guardGovernance('scan.full')) return;
     return sendJson(res, 200, { checkpoint: readFullScanCheckpoint(workDir) });
   }
   if (req.method === 'GET' && route === '/api/query') {
@@ -775,6 +777,16 @@ async function handleApi(req, res, url) {
     const body = await parseBody(req, res);
     if (!body) return;
     const user = resolveRole(workDir, actorId);
+    // 发起权：business 只能为自己发起（owner 固定本人）；system 可代发起，需记录代理关系。
+    const isBusiness = user.role === 'business';
+    const owner = body.owner ?? (isBusiness ? user.actor : 'owner');
+    if (isBusiness && owner !== user.actor) {
+      return sendJson(res, 403, {
+        error: '业务用户只能为自己发起资料补充请求；代他人发起请由系统用户执行',
+        code: 'FORBIDDEN_OWNER',
+      });
+    }
+    const delegated = !isBusiness && owner !== user.actor;
     try {
       const created = createMaterialRequest(workDir, {
         title: body.title,
@@ -785,8 +797,9 @@ async function handleApi(req, res, url) {
         claim_id: body.claim_id ?? null,
         query: body.query ?? null,
         candidate_id: body.candidate_id ?? null,
-        owner: body.owner ?? (user.role === 'business' ? user.actor : 'owner'),
+        owner,
         actor: actorId,
+        delegated,
       });
       return sendJson(res, 201, { ok: true, request: created.request });
     } catch (error) {
@@ -805,6 +818,14 @@ async function handleApi(req, res, url) {
         return sendJson(res, 403, {
           error: '补充资料需要业务用户本人上传；系统用户代传请显式声明 delegated=true',
           code: 'FORBIDDEN_ROLE',
+        });
+      }
+      // 归属校验：业务用户只能上传自己名下的请求；系统用户代传仍须 delegated=true（已在上方校验）。
+      const target = getMaterialRequest(workDir, requestId);
+      if (user.role === 'business' && target && target.owner !== user.actor) {
+        return sendJson(res, 403, {
+          error: `资料请求 ${requestId} 归属于 ${target.owner}，业务用户只能上传本人名下的请求`,
+          code: 'FORBIDDEN_OWNER',
         });
       }
       try {

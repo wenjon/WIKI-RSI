@@ -47,4 +47,3 @@
 
 - **WHEN** 应用一份外接指引
 - **THEN** 指引原文快照写入 `.work/policy/guidelines/` 并记录 SHA-256，后续可校验一致性
-*** End Patch

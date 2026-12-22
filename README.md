@@ -6,6 +6,8 @@
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
+> v1.0 状态（2026-12-23）：子知识库递归与自我进化的**设计草案与 OpenSpec 规格已提交**（[docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)），**实现尚未开始**。本文命令清单只列已落地能力；`spaces / evolution / usage / intel / deliverable / export / smartness / meta` 等 v1.0 命令目前不可用，默认配置与 v0.9 行为逐字节一致。
+
 公开仓库：<https://github.com/wenjon/WIKI-RSI>
 
 ---

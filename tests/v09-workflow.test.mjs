@@ -80,6 +80,14 @@ test('v0.9 端到端：角色守卫、门户查询闭环、决策窗口、资料
     assert.equal(ownerApply.status, 403);
     assert.equal(ownerApply.body.code, 'FORBIDDEN_ROLE');
 
+    // 检查点属治理信息：业务角色不可读，系统角色可读（v1.0 §16 G8 修复的回归）
+    const ownerCheckpoint = await callJson('/api/scan/full/checkpoint?actor=owner');
+    assert.equal(ownerCheckpoint.status, 403);
+    assert.equal(ownerCheckpoint.body.code, 'FORBIDDEN_ROLE');
+    const systemCheckpoint = await callJson('/api/scan/full/checkpoint?actor=maintainer');
+    assert.equal(systemCheckpoint.status, 200);
+    assert.ok('checkpoint' in systemCheckpoint.body);
+
     // 门户：独立页面 + 查询回答 + 满意度反馈
     const portal = await fetch(`${BASE}/portal`).then((r) => r.text());
     assert.match(portal, /id="feedback-helpful"/);
@@ -99,8 +107,27 @@ test('v0.9 端到端：角色守卫、门户查询闭环、决策窗口、资料
     const created = await postJson('/api/material-requests', { title: '12V 蓄电池亏电排查手册', description: '补充亏电排查步骤与实测数据' }, 'owner');
     assert.equal(created.status, 201);
     assert.equal(created.body.request.owner, 'owner');
+    assert.equal(created.body.request.delegated, false);
     assert.ok(['requested', 'notified', 'uploaded'].includes(created.body.request.status));
     assert.ok(created.body.request.due_at);
+
+    // 发起权与归属：business 只能为自己发起；system 代发起留痕；business 不能上传他人名下请求
+    const businessOtherOwner = await postJson('/api/material-requests', { title: '越权代发起', owner: 'maintainer' }, 'owner');
+    assert.equal(businessOtherOwner.status, 403);
+    assert.equal(businessOtherOwner.body.code, 'FORBIDDEN_OWNER');
+    const delegatedCreate = await postJson('/api/material-requests', { title: '系统代发起', owner: 'owner' }, 'maintainer');
+    assert.equal(delegatedCreate.status, 201);
+    assert.equal(delegatedCreate.body.request.owner, 'owner');
+    assert.equal(delegatedCreate.body.request.delegated, true);
+    const foreign = await postJson('/api/material-requests', { title: '他人名下请求', owner: 'someone-else' }, 'maintainer');
+    assert.equal(foreign.status, 201);
+    assert.equal(foreign.body.request.delegated, true);
+    const foreignUpload = await postJson(`/api/material-requests/${foreign.body.request.request_id}/upload`, {
+      filename: 'foreign.md',
+      content_base64: base64('# 不属于 owner 的请求\n'),
+    }, 'owner');
+    assert.equal(foreignUpload.status, 403);
+    assert.equal(foreignUpload.body.code, 'FORBIDDEN_OWNER');
 
     const badType = await postJson(`/api/material-requests/${created.body.request.request_id}/upload`, {
       filename: 'battery-drain.txt',

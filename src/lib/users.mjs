@@ -16,7 +16,8 @@ export const SYSTEM_ONLY_ACTIONS = [
   'candidate.review',
   'candidate.apply',
   'batch.rollback',
-  'material-request.create',
+  // material-request.create 为双角色动作：business 仅限本人 owner，system 可代发起（见 serve.mjs），
+  // 因此不列入“仅系统用户”清单。
   'decision.act',
   'rag.replace',
   'rag.manual-upload',

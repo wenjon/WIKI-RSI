@@ -52,4 +52,3 @@
 
 - **WHEN** 以 `--dry-run` 执行同步
 - **THEN** 返回将发生的变化列表，`raw/docs/`、`raw/index.json` 与 Git 均不变
-*** End Patch

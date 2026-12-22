@@ -33,4 +33,3 @@
 
 - **WHEN** LLM 调用触发预算熔断
 - **THEN** 该次问答降级为抽取式回答并记录 `fallback_reason` 为预算原因
-*** End Patch
