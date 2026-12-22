@@ -21,7 +21,7 @@
 - [x] 3.1 `GET /api/scan/full/checkpoint` 增加治理守卫，验证：新增测试断言无权限角色返回 403，既有扫描测试全绿
 - [x] 3.2 `POST /api/material-requests` 增加角色/归属约束，验证：非法角色与非法 owner 被拒，正常路径仍成功
 - [x] 3.3 上传接口校验 `request_id` 归属（非 delegated 时必须本人），验证：越权上传测试返回 403，delegated 路径通过
-- [ ] 3.4 修复后跑全量回归，验证：`npm test` 全绿且 demo 基线指标（14→16 页、22/24 查询、2 条 pending）不变
+- [x] 3.4 修复后跑全量回归，验证：`npm test` 120/120 通过，`npm run demo` 仍为 16 页、22/24 查询命中、2 条 pending
 
 ## 4. 阶段变更登记
 
