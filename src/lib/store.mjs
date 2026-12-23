@@ -223,11 +223,56 @@ export function writePage(workDir, page) {
   fs.writeFileSync(path.join(p.wiki, `${page.id}.md`), serializePageObject(page), 'utf8');
 }
 
-/** 由页面集合生成 index.md；按 tags 第一个标签分组，保证确定性。 */
-export function buildIndexMarkdown(store) {
+export const SPACES_BEGIN = '<!-- spaces:begin -->';
+export const SPACES_END = '<!-- spaces:end -->';
+export const SPACES_HEADING = '## 子知识库';
+export const SPACES_RESERVED_GROUP = '子知识库';
+
+/**
+ * 提取 index.md 的 `<!-- spaces:begin -->…<!-- spaces:end -->` 受管区块。
+ * 只做格式提取，不做语义校验；标记缺失/顺序颠倒/重复都视为 invalid，并保留原文供审计。
+ */
+export function extractSpacesBlock(text) {
+  const source = String(text ?? '');
+  const beginCount = source.split(SPACES_BEGIN).length - 1;
+  const endCount = source.split(SPACES_END).length - 1;
+  if (beginCount === 0 && endCount === 0) return { found: false, valid: false, block: null, raw: null, issues: [] };
+  const rawSpan = () => {
+    const start = source.indexOf(SPACES_BEGIN);
+    const lastEnd = source.lastIndexOf(SPACES_END);
+    if (start !== -1 && lastEnd !== -1 && lastEnd >= start) return source.slice(start, lastEnd + SPACES_END.length);
+    return null;
+  };
+  if (beginCount !== 1 || endCount !== 1) {
+    return { found: true, valid: false, block: null, raw: rawSpan(), issues: ['受管区块标记重复或缺失'] };
+  }
+  const begin = source.indexOf(SPACES_BEGIN);
+  const end = source.indexOf(SPACES_END);
+  if (begin === -1 || end === -1 || end < begin) {
+    return { found: true, valid: false, block: null, raw: rawSpan(), issues: ['受管区块标记顺序错误'] };
+  }
+  const raw = source.slice(begin, end + SPACES_END.length);
+  return { found: true, valid: true, block: raw, raw, issues: [] };
+}
+
+/** 生成器追加的空区块；directory 及以上模式、无既有区块时使用。 */
+export function emptySpacesBlock() {
+  return `${SPACES_BEGIN}\n${SPACES_HEADING}\n\n（暂无子库）\n${SPACES_END}`;
+}
+
+/**
+ * 由页面集合生成 index.md；按 tags 第一个标签分组，保证确定性。
+ * 与 v1.0 §3.2 共存：既有受管区块原样回填到全文末尾；single 且无区块时不追加。
+ * - existing：重建前的 index.md 原文（用于提取受管区块）；
+ * - mode：`single` 时不自动追加空区块，保持 v0.9 字节不变；
+ * - hasSubspaces：directory 模式下即使当前无子库也保留占位标题。
+ */
+export function buildIndexMarkdown(store, { existing = null, mode = 'single', hasSubspaces = false } = {}) {
   const groups = new Map();
   for (const page of store.contentPages) {
-    const group = page.tags[0] ?? '未分类';
+    const rawGroup = page.tags[0] ?? '未分类';
+    // 保留名冲突时确定性改写分类标题，避免与受管区块标题重名。
+    const group = rawGroup === SPACES_RESERVED_GROUP ? `分类：${SPACES_RESERVED_GROUP}` : rawGroup;
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(page);
   }
@@ -266,10 +311,18 @@ export function buildIndexMarkdown(store) {
     }
     lines.push('');
   }
-  return `${lines.join('\n').trimEnd()}\n`;
+  const body = lines.join('\n').trimEnd();
+  const extracted = extractSpacesBlock(existing ?? '');
+  // 即使标记异常也保留原始区块文本，交给 spaces verify 报问题，生成器不静默删除。
+  let block = extracted.found ? (extracted.block ?? extracted.raw) : null;
+  if (!block && (hasSubspaces || mode !== 'single')) block = emptySpacesBlock();
+  return block ? `${body}\n\n${block}\n` : `${body}\n`;
 }
 
-export function rebuildIndexFile(workDir, store) {
+export function rebuildIndexFile(workDir, store, options = {}) {
   const p = workPaths(workDir);
-  fs.writeFileSync(p.indexPath, buildIndexMarkdown(store), 'utf8');
+  const existing = fs.existsSync(p.indexPath) ? fs.readFileSync(p.indexPath, 'utf8') : null;
+  const next = buildIndexMarkdown(store, { ...options, existing });
+  fs.writeFileSync(p.indexPath, next, 'utf8');
+  return next;
 }

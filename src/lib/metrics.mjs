@@ -21,6 +21,33 @@ export function loadQueries(workDir) {
   return readJson(workPaths(workDir).queries, { queries: [] }).queries;
 }
 
+/**
+ * G9：决策窗口采纳率与候选采纳率分开计算。
+ * 口径：approve ÷ (approve + modify + reject)；ignore 单列、不进分母；无任何决策时返回 null，不用 0 冒充。
+ * 决策来源：state/decision-window.json 的 items[*].decision.status（由 applyDecisionAction 写入）。
+ */
+export function computeDecisionAdoption(workDir) {
+  const raw = readJson(workPaths(workDir).decisionWindow, null);
+  const items = raw && typeof raw === 'object' && raw.items && typeof raw.items === 'object' ? raw.items : {};
+  const counts = { approve: 0, modify: 0, reject: 0, ignore: 0 };
+  for (const item of Object.values(items)) {
+    const status = item?.decision?.status;
+    if (status in counts) counts[status] += 1;
+  }
+  const denominator = counts.approve + counts.modify + counts.reject;
+  return {
+    decision_definition_version: '1.0.0',
+    decision_adoption_rate: denominator ? Number((counts.approve / denominator).toFixed(3)) : null,
+    decision_approved_count: counts.approve,
+    decision_modify_count: counts.modify,
+    decision_rejected_count: counts.reject,
+    decision_ignored_count: counts.ignore,
+    decision_denominator: denominator,
+    decision_source: 'state/decision-window.json',
+    decision_rate_includes_modify: false,
+  };
+}
+
 function truthMatchesGap(truth, gap) {
   if (truth.gap_type !== gap.gap_type) return false;
   if (truth.gap_type === 'coverage_gap') {
@@ -81,7 +108,11 @@ export function computeMetrics({ truth, gaps, candidates, reviews = [], queryEva
     truth_total: truth.defects.length,
     false_positives: fakeCandidates.length,
     false_positive_types: fakeCandidates.map((c) => c.gap_type),
+    // G9 口径拆分：候选采纳率是“被批准候选 ÷ 全部候选”，旧字段名保留为同值别名。
+    candidate_adoption_rate: proposals.length ? Number((approved.length / proposals.length).toFixed(3)) : 0,
     adoption_rate: proposals.length ? Number((approved.length / proposals.length).toFixed(3)) : 0,
+    candidate_approved_count: approved.length,
+    candidate_definition_version: '1.0.0',
     approved_count: approved.length,
     applied_count: applied.length,
     rejected_count: proposals.filter((c) => c.status === 'rejected').length,
@@ -104,14 +135,19 @@ export function computeMetrics({ truth, gaps, candidates, reviews = [], queryEva
 
 export function compareMetrics(baseline, final) {
   const keys = [
-    'gap_recall', 'gap_precision', 'adoption_rate', 'stale_marked', 'stale_detected',
+    'gap_recall', 'gap_precision', 'candidate_adoption_rate', 'stale_marked', 'stale_detected',
     'repair_rate', 'query_hit_rate', 'citation_coverage', 'coverage_gaps', 'pending_count', 'false_positives',
   ];
   const rows = {};
   for (const key of keys) {
-    if (!(key in baseline) || !(key in final)) continue;
-    const before = baseline[key];
-    const after = final[key];
+    // 旧报告只含 adoption_rate 时按别名回退，避免升级后对比表空白。
+    const beforeKey = key === 'candidate_adoption_rate' && !(key in baseline) && 'adoption_rate' in baseline
+      ? 'adoption_rate' : key;
+    const afterKey = key === 'candidate_adoption_rate' && !(key in final) && 'adoption_rate' in final
+      ? 'adoption_rate' : key;
+    if (!(beforeKey in baseline) || !(afterKey in final)) continue;
+    const before = baseline[beforeKey];
+    const after = final[afterKey];
     const delta = typeof before === 'number' && typeof after === 'number' ? Number((after - before).toFixed(3)) : null;
     rows[key] = { before, after, delta };
   }
@@ -126,7 +162,7 @@ export function compareMetrics(baseline, final) {
 const LABELS = {
   gap_recall: '缺口召回率',
   gap_precision: '缺口精确率',
-  adoption_rate: '候选采纳率',
+  candidate_adoption_rate: '候选采纳率',
   stale_detected: '过期缺口检出数',
   stale_marked: '过期页面已标记数',
   repair_rate: '预埋缺陷修复率',
@@ -138,7 +174,7 @@ const LABELS = {
 };
 
 const RATE_KEYS = new Set([
-  'gap_recall', 'gap_precision', 'adoption_rate', 'repair_rate', 'query_hit_rate', 'citation_coverage',
+  'gap_recall', 'gap_precision', 'candidate_adoption_rate', 'repair_rate', 'query_hit_rate', 'citation_coverage',
 ]);
 
 export function buildSummaryMarkdown({ baseline, final, compare, truthMeta = {} }) {

@@ -30,6 +30,6 @@
     "meta": "node src/commands/meta.mjs",
     "export": "node src/commands/export.mjs",
     "smartness": "node src/commands/smartness.mjs",
-    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs tests/v09-joint.test.mjs tests/v09-portal.test.mjs tests/v09-decision.test.mjs tests/v09-workflow.test.mjs tests/evolution-ledger.test.mjs tests/evolution-loop.test.mjs tests/auth.test.mjs tests/a2-eval-track.test.mjs tests/knowledge-pack.test.mjs tests/smartness.test.mjs"
+    "test": "node --test tests/core.test.mjs tests/pipeline.test.mjs tests/regression.test.mjs tests/server.test.mjs tests/schedule.test.mjs tests/interaction.test.mjs tests/fact.test.mjs tests/policy.test.mjs tests/structure.test.mjs tests/v08-agent.test.mjs tests/v09-joint.test.mjs tests/v09-portal.test.mjs tests/v09-decision.test.mjs tests/v09-workflow.test.mjs tests/evolution-ledger.test.mjs tests/evolution-loop.test.mjs tests/auth.test.mjs tests/a2-eval-track.test.mjs tests/knowledge-pack.test.mjs tests/smartness.test.mjs tests/ops-metrics.test.mjs tests/index-contract.test.mjs"
   }
 }

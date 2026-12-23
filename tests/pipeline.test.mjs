@@ -134,7 +134,8 @@ test('应用批次写入页面、Git 提交、再回滚', () => withWork((dir) =
   });
   assert.equal(finalMetrics.gap_recall, 1);
   assert.equal(finalMetrics.gap_precision, Number((14 / 15).toFixed(3)));
-  assert.equal(finalMetrics.adoption_rate, 0.8);
+  assert.equal(finalMetrics.candidate_adoption_rate, 0.8);
+  assert.equal(finalMetrics.adoption_rate, finalMetrics.candidate_adoption_rate);
   assert.equal(finalMetrics.repair_rate, Number((10 / 14).toFixed(3)));
   assert.equal(finalMetrics.stale_marked, 2);
 

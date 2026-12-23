@@ -101,11 +101,11 @@ test('冻结真值校验和可验证', () => {
 
 test('报告计数类指标不按百分比渲染', () => {
   const baseline = {
-    gap_recall: 1, gap_precision: 0.933, adoption_rate: 0, stale_marked: 0, stale_detected: 2,
+    gap_recall: 1, gap_precision: 0.933, candidate_adoption_rate: 0, stale_marked: 0, stale_detected: 2,
     repair_rate: 0, query_hit_rate: 0.833, citation_coverage: 1, coverage_gaps: 5, pending_count: 15, false_positives: 1,
   };
   const final = {
-    gap_recall: 1, gap_precision: 0.933, adoption_rate: 0.8, stale_marked: 2, stale_detected: 2,
+    gap_recall: 1, gap_precision: 0.933, candidate_adoption_rate: 0.8, stale_marked: 2, stale_detected: 2,
     repair_rate: 0.714, query_hit_rate: 0.917, citation_coverage: 1, coverage_gaps: 2, pending_count: 2, false_positives: 1,
   };
   const markdown = buildSummaryMarkdown({
@@ -117,5 +117,6 @@ test('报告计数类指标不按百分比渲染', () => {
   assert.match(markdown, /| 过期页面已标记数 | 0 | 2 | \+2 |/);
   assert.match(markdown, /| 未覆盖查询数 | 5 | 2 | -3 |/);
   assert.match(markdown, /| 缺口召回率 | 100.0% | 100.0% | 0.0pp |/);
+  assert.match(markdown, /| 候选采纳率 | 0.0% | 80.0% | \+80.0pp |/);
   assert.doesNotMatch(markdown, /200\.0%|500\.0%/);
 });
