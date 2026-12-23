@@ -43,7 +43,7 @@
 
 - [ ] 6.1 `demo:profile` 写入 demo/judge 显式配置并建夹具子空间，不改默认基线；关闭配置删除/恢复零文件路径。→ **B1 部分完成**：写入 `state/demo-profile.json`（嵌套 spaces/usage/evolution 开关）、`state/evolution-config.json=assist`、`spaces.json` 与 `thermal-demo` 子空间；`--judge` 记录固定时钟与固定夹具说明，但未强制全链路逐字节回放（回放由 `tests/usage-events.test.mjs` 夹具覆盖）；仍缺“关闭配置删除/恢复零文件”专用命令。
 - [x] 6.2 文档：README 命令与状态、v1.0 §15 B1 实施状态、§11 状态标注、§12 验收场景；不得把未实现命令写为已提供。
-- [ ] 6.3 验收：`npm test` 全绿、`npm run demo` 基线不变、`npm run demo:profile` 可跑、`openspec validate --all --strict`、B1 提交推送。→ 前四项已通过，待提交推送后回勾。
+- [x] 6.3 验收：`npm test` 全绿、`npm run demo` 基线不变、`npm run demo:profile` 可跑、`openspec validate --all --strict`、B1 提交推送。→ 已完成并推送 `b86cbb4`；`npm test` 266/266、demo 16 页/22÷24/2 pending、profile 可跑、validate 13/13。
 - [x] 6.4 代码评审自检：检查默认路径零额外文件、错误码与文档一致、敏感字段不落盘、无新增依赖。
 
 ## 7. B2：L2/L3 模板与业务成品（后续，B1 验收后）
