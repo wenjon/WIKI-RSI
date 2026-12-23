@@ -28,6 +28,7 @@ export const READONLY_ACTIONS = [
   'material.read',
   'decision.read',
   'usage.read',
+  'spaces.read',
 ];
 
 /** 业务动作：business 为默认执行者，system 可代执行并留痕。 */
@@ -113,9 +114,20 @@ function spacesRegistryPath(workDir) {
 
 function readSpacesRegistry(workDir) {
   const raw = readJson(spacesRegistryPath(workDir), null);
-  const items = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && Array.isArray(raw.spaces) ? raw.spaces : [];
+  let items = [];
+  if (Array.isArray(raw)) {
+    items = raw;
+  } else if (raw && typeof raw === 'object') {
+    if (Array.isArray(raw.spaces)) {
+      items = raw.spaces;
+    } else if (raw.spaces && typeof raw.spaces === 'object') {
+      // v1.0 D2 的 `state/spaces.json` 用 object map（id → path/kind）；
+      // 不识别它会让 fail-closed 认证误判“无子空间”，故按 id 归一化。
+      items = Object.entries(raw.spaces).map(([spaceId, entry]) => (
+        typeof entry === 'string' ? { id: spaceId, path: entry } : { ...(entry ?? {}), id: spaceId }
+      ));
+    }
+  }
   const summaries = [];
   for (const item of items) {
     if (typeof item === 'string') {
@@ -126,7 +138,7 @@ function readSpacesRegistry(workDir) {
     summaries.push({
       id: item.id ?? item.space_id ?? null,
       path: item.path ?? null,
-      external: item.external === true,
+      external: item.external === true || item.kind === 'external',
     });
   }
   return summaries;

@@ -6,7 +6,7 @@
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
-> v1.0 状态（2026-12-23）：**阶段 A1（进化账本 + 双链闭环 + 空间认证）已落地并归档，阶段 A2（真实基线、双轨评测、AI 知识包与智能成长最小版）已落地**。`evolution / meta / auth / export / smartness` 与 `eval --workspace` 可用，默认 `evolution.mode=off` 与 `auth.mode=demo`（三条件同时成立时），不改变 v0.9 默认行为；真实语料与真实选型任务仓库不随附，真实轨道未接入时报告显式 L3。`spaces / usage / intel / deliverable` 等 v1.0 命令仍不可用（属阶段 B/C/D）。设计与规格见 [docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)。
+> v1.0 状态（2026-12-23）：**阶段 A1（进化账本 + 双链闭环 + 空间认证）已落地并归档，阶段 A2（真实基线、双轨评测、AI 知识包与智能成长最小版）已落地，阶段 B1（directory 目录模式、使用事件与运营大盘）已落地**。`evolution / meta / auth / export / smartness`、`eval --workspace`、`spaces / usage / dashboard` 与 `demo:profile` 可用，默认 `evolution.mode=off`、`usage.enabled=false`、`spaces.mode=single`，不改变 v0.9 默认行为；真实语料与真实选型任务仓库不随附，真实轨道未接入时报告显式 L3。`intel / deliverable / aggregated/full 视图` 等仍不可用（属 B2 及后续 C/D）。设计与规格见 [docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-b-directory-usage-delivery](openspec/changes/wiki-rsi-v1-0-b-directory-usage-delivery/proposal.md)。
 
 公开仓库：<https://github.com/wenjon/WIKI-RSI>
 
@@ -509,7 +509,53 @@ A2 回答 v1.0 的两个验收问题：**改动在真实任务上是否变好**�
 - `report`：六维度记分卡（覆盖、依据、检索、任务成功、提问、学习），每维带样本量与来源；样本不足显式 `insufficient_data`，不输出单一综合分。
 - 术语索引：glossary + active Claim + 页面别名确定性归一，冲突同义词显式标记到 `views/smartness/terms.json`，随 `ingest` 与 `diagnose` 重建；索引是派生元数据，不进引文。
 
-本阶段**不做**：目录模式与空间树、使用事件运营大盘、外生情报、HTTP 只读端点（`/api/eval/report`、`/api/smartness/*` 与运营大盘同批放阶段 B）；仓库不携带用户真实语料。
+本阶段**不做**：外生情报、成品交付与影子 A/B；HTTP 只读端点中 `eval/report`、`smartness/*` 仍留待后续。目录模式与使用事件运营大盘已在阶段 B1 补上（见下节）；仓库不携带用户真实语料。
+
+### 目录模式、使用事件与运营大盘（v1.0 B1）
+
+B1 把知识库从单库扩展到「根空间 + 直接子空间」的 directory 模式，并把真实使用行为接成可复算的运营指标。全部新能力默认关闭、只读优先，**默认 `npm run demo` 仍只有 16 页 / 22÷24 / 2 pending，且不产生 spaces/usage/views 额外文件**。
+
+**空间目录（`npm run spaces -- ...`）**：
+
+```bash
+npm run spaces -- status [--json]          # 模式、注册表、告警（只读）
+npm run spaces -- advise [--json]          # 推荐 single/directory（只建议，不切换）
+npm run spaces -- init --mode directory    # 显式写 state/spaces.json
+npm run spaces -- register thermal --path spaces/thermal
+npm run spaces -- audit [--json]           # 双向契约审计；problems 为空才 ok
+npm run spaces -- verify [--json]          # 校验入口、路径边界、重复与回环
+npm run spaces -- repair [--json]          # 仅生成候选，applied=false，不写 index.md
+npm run spaces -- scan --all               # 串行扇出各空间 scan，单空间失败不中断
+```
+
+- 契约区块固定为 `<!-- spaces:begin --> … <!-- spaces:end -->` 里的「## 子知识库」，条目链接以**根空间目录**为锚点；区块缺失、重复或条目与文件系统不一致时，审计报 `BARE_INDEX / MISSING_ENTRY / INVALID_ENTRY / PATH_ESCAPE / DUPLICATE / STALE` 等错误码，不静默删除原文。
+- `status / advise / audit / verify` 零写入、不创建 `.work`；`repair` 只写 `state/spaces-repair/<candidate>.json`，接入批次与回滚属后续（当前显式降级，**不要**把它当作已自动修复）。
+- 查询：`npm run query -- "问题" --space thermal` 显式指定空间；`spaces.mode=directory` 时 `/api/query` 与 CLI 自动按需下钻，结果仍只读、不落 `views/spaces/`。B1 实际最多下钻 1 层。
+
+**使用事件（`npm run usage -- ...`）**：
+
+```bash
+npm run usage -- report [--json]   # 事件量、类型分布、采样与保留期（只读）
+npm run usage -- mine [--json]     # 缺口聚类、内容错误、系统问题、元反馈四分流
+npm run usage -- prune             # 按保留期/上限清理（显式执行）
+```
+
+- 事件默认**关闭**；只有显式写 `state/usage-config.json`（如 `npm run demo:profile`）才追加 `state/usage-events.jsonl`。关闭时查询/反馈/Agent 链路字节级不变、零文件。
+- schema v1 固定 7 类事件白名单（`query_result / citation_event / answer_feedback / agent_step / task_outcome / deliverable_feedback / skill_event`），未知类型整条拒绝；问题文本、反馈原文不落盘，只留归一化哈希；`event_id` 去重，写入失败隔离不打断业务请求。
+
+**运营大盘（`npm run dashboard -- ...`）**：
+
+```bash
+npm run dashboard -- --period 7d [--space <id>] [--role system|business|space_admin] [--json]
+npm run dashboard -- --period all          # 8 指标 + 空间×角色×渠道聚合
+```
+
+- 8 个指标：人类活跃率、Agent 活跃率、候选采纳率、决策采纳率、成品采纳率、资料完成率、无依据引用率、任务成功率。每个指标带 `numerator/denominator/window/definition_version=1.0.0`。
+- 分母为 0 显示「样本不足」而不是 0；`min_cohort=5`（可由 `state/ops-config.json` 覆盖）以下抑制显示 `<5` 并保留 `raw_value`；ACL 默认拒绝，不回落全量；同一输入重建 4 个视图文件字节级一致。
+- 只读读取（`/api/dashboard`）在无视图时返回 `built:false, reason:views_missing`，不即时写盘；显式 `npm run dashboard` 才写 `views/ops/`。B1 不写回事实账本。
+- HTTP 只读端点：`GET /api/spaces`、`GET /api/spaces/audit`、`GET /api/dashboard?period=7d[&space=]`；`POST /api/spaces/scan` 仅根级 space_admin 可显式触发。
+
+**演示姿态（`npm run demo:profile`）**：显式把当前工作区切到 `spaces.mode=directory` + `usage.enabled=true` + `evolution.mode=assist`，创建一个 `thermal-demo` 子库（3 页）并写 `state/demo-profile.json`；同时**覆盖** `state/auth.json`（`local` 模式）与 `state/users.json`，使子空间存在时仍满足 fail-closed 认证。演示账号 `maintainer` / `wiki-rsi-demo`（可用 `WIKI_RSI_DEMO_PASSWORD` 覆盖），仅限本机演示；已有自定义账号的工作区请勿直接执行本命令。该命令只改当前 `.work`，不修改 `fixtures/sandbox` 与默认 demo 基线；想回到单库运行 `npm run demo` 或 `npm run reset`（会重置整个工作区）。
 
 ### 置信度与审核策略
 
@@ -583,6 +629,11 @@ npm run auth -- check         # v1.0 A1 认证配置与 demo 三条件检查
 npm run eval -- --workspace real --report  # v1.0 A2 真实轨道评测（未接入语料显式 L3）
 npm run export -- knowledge-pack [--verify]   # v1.0 A2 导出/校验 AI 知识包
 npm run smartness -- diagnose|quiz|report      # v1.0 A2 知识健康、遮蔽自测与记分卡
+npm run spaces -- status|audit|verify          # v1.0 B1 目录模式状态与契约审计
+npm run spaces -- init --mode directory        # v1.0 B1 显式切换到目录模式
+npm run usage -- report|mine|prune             # v1.0 B1 使用事件只读报告/挖掘/清理
+npm run dashboard -- --period 7d               # v1.0 B1 8 指标运营大盘（写 views/ops/）
+npm run demo:profile                           # v1.0 B1 显式开启 directory + usage 的演示姿态
 npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归、企业工作流、v1.0 A1 账本/认证/进化闭环与 A2 双轨评测/知识包/智能成长
 ```
 
@@ -733,6 +784,7 @@ openspec validate --all --strict
 - v0.6 的策略递归只做单参数邻域自动探索与冻结验证集严格提升，不做在线学习、多参数组合搜索或远程策略分发；验证集规模有限，因此判定偏保守；宪法层文件位于 `.work/policy/`，被篡改会拒绝加载，需要从干净工作区恢复。
 - v0.7 的结构递归是只读派生展示，不把视图写回 wiki、不做新事实抽取或 LLM 摘要，也不自动定时重建；领域与社区规则简单可解释（标签 + 链接/共享来源共现），未引入图数据库或复杂社区发现；`.work/views/` 需显式运行 `npm run structure -- build` 生成。
 - v0.9 的企业知识工作流仍是**本机演示**：角色用文件配置而非真实账号体系，`x-wiki-actor` 头可被伪造；**不做部门 / 车型 / 保密等级隔离**，门户对所有用户开放全量范围（演示时必须说明）；通知通道默认只记录到 `notifications.jsonl`，不真发邮件、不接真实 IM；远程 RAG 的 API 替换需要一个可用的对端服务，未配置时走人工替换并留痕；资料上传只做技术校验（白名单 / 大小 / 魔数 / SHA-256），内容正确性靠后续扫描发现，不做人工内容审核。
+- v1.0 B1 的目录模式只支持 `single` 与 `directory`：`aggregated` 与 `full` 视图显式报 `SPACE_MODE_UNSUPPORTED`，不假装支持；实际下钻最多 1 层，空间摘要只用于路由、不进引文；`repair` 只生成候选，未接批次/回滚门禁；B2 的 L2/L3 分级、成品交付、影子 A/B 与外部空间健康检查仍留待后续。
 
 ## 8. 安全与隐私
 

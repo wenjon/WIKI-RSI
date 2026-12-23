@@ -34,6 +34,7 @@ import { syncExternalSources } from './connectors.mjs';
 import { applyOnlineGuideline, loadEffectiveEnterprisePolicy } from './guideline-policy.mjs';
 import { createLlmClient } from './llm-provider.mjs';
 import { notifyAutoUpdated } from './notify.mjs';
+import { recordUsage, usageEnabled } from './usage-events.mjs';
 
 function appendAgentRun(workDir, record) {
   const file = workPaths(workDir).agentRuns;
@@ -453,6 +454,44 @@ export async function runEnterpriseAgentLoop(workDir, options = {}) {
       broken_rules: finalPolicy.broken_rules,
       llm_calls: summaryRecord.llm_calls,
     });
+  }
+
+  // v1.0 B1：智能体闭环出口埋点（默认关闭；关闭时零文件）。
+  try {
+    if (usageEnabled(workDir)) {
+      const durationMs = Math.max(0, new Date(summaryRecord.ended_at).getTime() - new Date(startedAt).getTime());
+      const toolSequence = cycleLogs.length > 0
+        ? Object.keys(cycleLogs[0]).filter((key) => !['cycle', 'started_at', 'metrics'].includes(key))
+        : [];
+      recordUsage({
+        event_type: 'agent_step',
+        occurred_at: summaryRecord.ended_at,
+        space_id: 'root',
+        actor_key: 'agent-loop',
+        role: null,
+        channel: 'agent',
+        agent_id: 'agent-loop',
+        tool_sequence: toolSequence,
+        duration_ms: durationMs,
+        llm_ungrounded_citation: false,
+        external_degraded: false,
+      }, { workDir });
+      recordUsage({
+        event_type: 'task_outcome',
+        occurred_at: summaryRecord.ended_at,
+        space_id: 'root',
+        actor_key: 'agent-loop',
+        role: null,
+        channel: 'agent',
+        agent_id: 'agent-loop',
+        success: true,
+        status: 'success',
+        duration_ms: durationMs,
+        stop_reason: stopReason,
+      }, { workDir });
+    }
+  } catch {
+    // 埋点失败不影响闭环结果。
   }
 
   return summaryRecord;

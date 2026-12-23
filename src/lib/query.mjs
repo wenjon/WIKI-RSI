@@ -262,3 +262,13 @@ export function evaluateQueries(store, glossary, searchIndex, queries) {
     },
   };
 }
+
+/**
+ * v1.0 B1：带空间目录契约的查询入口。
+ * 动态导入 spaces-directory，避免 `spaces-directory → query` 的静态加载环；
+ * mode=single 时内部直接返回 query() 的原对象（逐字段一致，不添加空间元信息）。
+ */
+export async function queryWithSpaces(workDir, question, options = {}) {
+  const { queryWithSpaces: runDirectoryQuery } = await import('./spaces-directory.mjs');
+  return runDirectoryQuery(workDir, question, options);
+}

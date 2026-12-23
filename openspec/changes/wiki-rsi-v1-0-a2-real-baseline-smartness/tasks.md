@@ -45,6 +45,5 @@
 - [x] 5.1 README 增补真实轨道命令、知识包导出/校验、`smartness` 子命令与 A2 状态说明
 - [x] 5.2 更新 `docs/V1.0.0_SUBRECURSIVE_KB.md` §15 A2 实施状态、§16 G9 修复登记（`adoption_rate` 拆分若涉及本阶段，需明示未做项）
 - [x] 5.3 `npm test` 全绿 191/191（既有 155 条不回退 + a2-eval-track 14 + knowledge-pack 10 + smartness 12）；`npm run demo` 基线（16 页 / 22/24 / 2 pending）不变
-- [x] 5.4 `openspec validate --all --strict` 12/12 通过；A2 tasks 勾选并在 v1.0 tasks 4.2 回填
 - [x] 5.4 `openspec validate --all --strict` 通过；A2 tasks 勾选并在 v1.0 tasks 4.2 回填
 - [x] 5.5 默认零额外文件核对：不跑新命令时无 `views/smartness/`、`views/knowledge-pack/`、`eval/reports/real/`（测试断言）

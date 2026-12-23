@@ -48,6 +48,11 @@ import {
 } from '../lib/rag-connector.mjs';
 import { jointQuery, readJointQueries } from '../lib/joint-query.mjs';
 import { buildDecisionWindow, applyDecisionAction, DECISION_ACTIONS } from '../lib/decision-window.mjs';
+import { recordFeedbackUsage, recordQueryUsage, usageEnabled } from '../lib/usage-events.mjs';
+import { inspectSpacesStructure, adviseSpacesMode, resolveSpacesModeSafe } from '../lib/spaces-config.mjs';
+import { buildSpacesAudit } from '../lib/spaces-audit.mjs';
+import { scanAllSpaces, queryWithSpaces } from '../lib/spaces-directory.mjs';
+import { readOpsDashboard } from '../lib/ops-metrics.mjs';
 import {
   createMaterialRequest,
   getMaterialRequest,
@@ -436,6 +441,45 @@ function buildCandidateDiff(workDir, candidate) {
   };
 }
 
+// v1.0 B1：使用事件埋点工具（只读通道判定 + 身份解析；失败一律不影响响应）。
+const USAGE_CHANNELS = ['portal', 'api', 'cli', 'agent'];
+
+function usageChannelOf(req, url) {
+  const explicit = url.searchParams.get('channel');
+  if (typeof explicit === 'string' && USAGE_CHANNELS.includes(explicit)) return explicit;
+  const header = req.headers['x-wiki-channel'];
+  if (typeof header === 'string' && USAGE_CHANNELS.includes(header)) return header;
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  // 门户页（/portal）发起时浏览器会带 Referer，据此区分业务用户入口与 API 调用。
+  if (referer.includes('/portal')) return 'portal';
+  return 'api';
+}
+
+function usageIdentityOf(actorId) {
+  try {
+    const user = resolveRole(workDir, actorId);
+    return { actor: user.actor ?? actorId ?? 'anonymous', role: user.role ?? null };
+  } catch {
+    return { actor: actorId ?? 'anonymous', role: null };
+  }
+}
+
+function recordQueryUsageSafe(req, url, actorId, question, result) {
+  try {
+    if (!usageEnabled(workDir)) return;
+    const who = usageIdentityOf(actorId);
+    recordQueryUsage(workDir, {
+      question,
+      result,
+      channel: usageChannelOf(req, url),
+      actor: who.actor,
+      role: who.role,
+    });
+  } catch {
+    // 埋点失败不影响查询响应。
+  }
+}
+
 async function handleApi(req, res, url) {
   const route = url.pathname;
   if (req.method === 'GET' && route === '/api/health') {
@@ -580,6 +624,12 @@ async function handleApi(req, res, url) {
     // v0.9：joint=1 时走联合召回，引用带 remote/local 来源标注；默认仍为纯本地行为。
     if (url.searchParams.get('joint') === '1') {
       const joint = await jointQuery(workDir, question, { useLlm });
+      recordQueryUsageSafe(req, url, actorId, question, {
+        ...joint,
+        coverage_gap: (joint.citations ?? []).length === 0,
+        fallback_reason: joint.fallback_reason ?? (joint.degraded ? 'remote_unavailable' : null),
+        pages: (joint.citations ?? []).filter((item) => item.source === 'local').map((item) => ({ id: item.page_id })),
+      });
       return sendJson(res, 200, {
         ...joint,
         sources: {
@@ -589,6 +639,7 @@ async function handleApi(req, res, url) {
       });
     }
     const result = await agentQuery(workDir, question, { useLlm });
+    recordQueryUsageSafe(req, url, actorId, question, result);
     return sendJson(res, 200, result);
   }
   if (req.method === 'GET' && route === '/api/candidate-diff') {
@@ -661,10 +712,24 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && route === '/api/query') {
     const question = (url.searchParams.get('q') ?? '').trim();
     if (!question) return sendJson(res, 400, { error: '缺少查询参数 q' });
+    // v1.0 B1：directory 模式按需下钻；single 保持旧路径，不改变返回结构。
+    const modeInfo = resolveSpacesModeSafe(workDir);
+    if (modeInfo.mode === 'directory') {
+      try {
+        const space = url.searchParams.get('space') || null;
+        const result = queryWithSpaces(workDir, question, { space });
+        recordQueryUsageSafe(req, url, actorId, question, result);
+        return sendJson(res, 200, result);
+      } catch (error) {
+        return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+      }
+    }
     const store = loadStore(workDir);
     const glossary = loadGlossary(workDir);
     const index = buildSearchIndex(store);
-    return sendJson(res, 200, query(store, glossary, index, question));
+    const result = query(store, glossary, index, question);
+    recordQueryUsageSafe(req, url, actorId, question, result);
+    return sendJson(res, 200, result);
   }
   if (req.method === 'GET' && route === '/api/interactions') {
     return sendJson(res, 200, {
@@ -686,6 +751,25 @@ async function handleApi(req, res, url) {
         verdict: body.verdict ?? null,
         comment: body.comment ?? null,
       });
+      // v1.0 B1：负反馈信号埋点（answer_feedback）；原文只落归一化哈希。
+      try {
+        if (body.type === 'feedback' && usageEnabled(workDir)) {
+          const who = usageIdentityOf(actorId);
+          recordFeedbackUsage(workDir, {
+            text: body.text ?? body.q ?? '',
+            helpful: body.verdict === 'helpful',
+            reason_code: body.reason_code ?? null,
+            page_id: body.page_id ?? null,
+            claim_id: body.claim_id ?? null,
+            query_id: result.interaction_id,
+            channel: usageChannelOf(req, url),
+            actor: body.actor ?? who.actor,
+            role: who.role,
+          });
+        }
+      } catch {
+        // 埋点失败不影响反馈写入。
+      }
       return sendJson(res, 200, { ok: true, ...result });
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
@@ -851,6 +935,12 @@ async function handleApi(req, res, url) {
     const useLlm = url.searchParams.get('llm') !== '0';
     try {
       const result = await jointQuery(workDir, question, { useLlm });
+      recordQueryUsageSafe(req, url, actorId, question, {
+        ...result,
+        coverage_gap: (result.citations ?? []).length === 0,
+        fallback_reason: result.fallback_reason ?? (result.degraded ? 'remote_unavailable' : null),
+        pages: (result.citations ?? []).filter((item) => item.source === 'local').map((item) => ({ id: item.page_id })),
+      });
       return sendJson(res, 200, result);
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
@@ -1121,6 +1211,64 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true, config });
     } catch (error) {
       return sendJson(res, 400, { error: error.message });
+    }
+  }
+  // ---- v1.0 B1：空间只读状态与审计、扫描扇出、运营大盘只读投影 ----
+  if (req.method === 'GET' && route === '/api/spaces') {
+    if (!guardGovernance('spaces.read')) return;
+    try {
+      const modeInfo = resolveSpacesModeSafe(workDir);
+      const structure = inspectSpacesStructure(workDir);
+      return sendJson(res, 200, {
+        ok: true,
+        mode: modeInfo.mode,
+        mode_source: modeInfo.source ?? null,
+        mode_error: modeInfo.error ?? null,
+        config_exists: structure.space_count > 0 || modeInfo.mode !== 'single',
+        advise: adviseSpacesMode(workDir),
+        ...structure,
+      });
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/spaces/audit') {
+    if (!guardGovernance('spaces.read')) return;
+    try {
+      const audit = buildSpacesAudit(workDir);
+      return sendJson(res, 200, audit);
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+    }
+  }
+  if (req.method === 'POST' && route === '/api/spaces/scan') {
+    if (!guardGovernance('spaces.scan.all')) return;
+    const body = await parseBody(req, res);
+    if (!body) return;
+    try {
+      const result = scanAllSpaces(workDir, {
+        all: body.all !== false,
+        space: body.space ?? null,
+        tier: body.tier ?? 'quick',
+      });
+      return sendJson(res, 200, result);
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
+    }
+  }
+  if (req.method === 'GET' && route === '/api/dashboard') {
+    if (!guardGovernance('dashboard.read')) return;
+    try {
+      const role = resolveRole(workDir, actorId).role;
+      const result = readOpsDashboard(workDir, {
+        period: url.searchParams.get('period') ?? '7d',
+        space: url.searchParams.get('space') || null,
+        role,
+        actor: actorId,
+      });
+      return sendJson(res, 200, result);
+    } catch (error) {
+      return sendJson(res, 400, { error: error.message, code: error.code ?? null });
     }
   }
   return sendJson(res, 404, { error: '未知 API 路由' });

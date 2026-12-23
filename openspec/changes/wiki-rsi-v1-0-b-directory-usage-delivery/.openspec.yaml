@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-23
+goal: 阶段 B：directory 模式（契约解析/只读审计/按需递归查询/根投影与 spaces scan 扇出）、使用事件与最小运营大盘；默认关闭零额外文件，L2/L3 模板、业务成品与影子 A/B 留在 B2
+skip_specs: true
