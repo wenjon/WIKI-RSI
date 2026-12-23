@@ -12,6 +12,8 @@ export const MANAGED_BEGIN = '<!-- structure:managed:begin (managed by wiki-rsi 
 export const MANAGED_END = '<!-- structure:managed:end -->';
 const COMMUNITY_EDGE_MIN_WEIGHT = 2;
 const UNCLASSIFIED_DOMAIN = '未分类';
+// 非结构视图的派生目录（知识包、智能成长）：结构视图校验与重建不得把它们当成多余文件或删除。
+const AUX_VIEW_DIRS = new Set(['knowledge-pack', 'smartness']);
 
 const compareText = (a, b) => {
   const x = String(a ?? '');
@@ -584,12 +586,13 @@ function planViews(inputs) {
   return { viewId, files, manifest };
 }
 
-function listViewFiles(viewsDir, base = '') {
+function listViewFiles(viewsDir, base = '', { includeAux = false } = {}) {
   if (!fs.existsSync(viewsDir)) return [];
   const out = [];
   for (const entry of fs.readdirSync(viewsDir, { withFileTypes: true })) {
     const rel = base ? `${base}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) out.push(...listViewFiles(path.join(viewsDir, entry.name), rel));
+    if (!base && !includeAux && entry.isDirectory() && AUX_VIEW_DIRS.has(entry.name)) continue;
+    if (entry.isDirectory()) out.push(...listViewFiles(path.join(viewsDir, entry.name), rel, { includeAux }));
     else out.push(rel);
   }
   return out.sort(compareText);
@@ -706,10 +709,10 @@ export function readStructureView(workDir, relPath) {
   return fs.readFileSync(full, 'utf8');
 }
 
-function snapshotViews(viewsDir) {
+function snapshotViews(viewsDir, { includeAux = false } = {}) {
   if (!fs.existsSync(viewsDir)) return null;
   const snapshot = new Map();
-  for (const rel of listViewFiles(viewsDir)) {
+  for (const rel of listViewFiles(viewsDir, '', { includeAux })) {
     snapshot.set(rel, fs.readFileSync(path.join(viewsDir, ...rel.split('/'))));
   }
   return snapshot;
@@ -760,7 +763,7 @@ export function buildStructureViews(workDir, { reviewer = 'structure-cli', now =
     'views/manifest.json',
     ...removedFiles.map((rel) => `views/${rel}`),
   ];
-  const snapshot = snapshotViews(p.viewsDir);
+  const snapshot = snapshotViews(p.viewsDir, { includeAux: true });
   const logText = fs.existsSync(p.log) ? fs.readFileSync(p.log, 'utf8') : '';
   try {
     fs.rmSync(p.viewsDir, { recursive: true, force: true });
@@ -771,6 +774,13 @@ export function buildStructureViews(workDir, { reviewer = 'structure-cli', now =
       fs.writeFileSync(full, file.content, 'utf8');
     }
     writeJson(p.viewsManifest, manifest);
+    for (const [rel, content] of snapshot ?? new Map()) {
+      const top = rel.split('/')[0];
+      if (!AUX_VIEW_DIRS.has(top)) continue;
+      const full = path.join(p.viewsDir, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, content);
+    }
     const logLine = `- ${generatedAt} 结构视图 ${manifest.view_id} 构建（${manifest.inputs.pages} 页，${manifest.inputs.claims} 条 Claim，${manifest.inputs.domains} 个领域，${manifest.inputs.communities} 个社区，源摘要 ${manifest.source_digest}，批次 ${batchId}）`;
     fs.writeFileSync(p.log, `${logText.trimEnd()}\n${logLine}\n`, 'utf8');
     const commit = git.commitPaths(

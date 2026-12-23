@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2026-12-23
+goal: 阶段 A2：真实基线、双轨评测、AI 知识包与智能成长最小版（盲标/选型任务、知识包 manifest、CQ/健康/待办/自测/记分卡，默认只读零文件）
+skip_specs: true

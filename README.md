@@ -6,7 +6,7 @@
 
 > 说明：v0.1 用的是**合成沙箱数据**，不是真实量产知识库。它的目的不是证明"AI 能替人改 Wiki"，而是先把一条可审计的闭环跑通：**发现问题 → 生成提案 → 门禁校验 → 人工决策 → 写入 → 复测 → 回滚**。
 
-> v1.0 状态（2026-12-23）：**阶段 A1（进化账本 + 双链闭环 + 空间认证）已落地**，`evolution / meta / auth` 命令可用，默认 `evolution.mode=off` 与 `auth.mode=demo`（三条件同时成立时），不改变 v0.9 默认行为；子知识库递归（A2）仍只有设计与 OpenSpec 规格（[docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)）。`spaces / usage / intel / deliverable / export / smartness` 等 v1.0 命令仍不可用。
+> v1.0 状态（2026-12-23）：**阶段 A1（进化账本 + 双链闭环 + 空间认证）已落地并归档，阶段 A2（真实基线、双轨评测、AI 知识包与智能成长最小版）已落地**。`evolution / meta / auth / export / smartness` 与 `eval --workspace` 可用，默认 `evolution.mode=off` 与 `auth.mode=demo`（三条件同时成立时），不改变 v0.9 默认行为；真实语料与真实选型任务仓库不随附，真实轨道未接入时报告显式 L3。`spaces / usage / intel / deliverable` 等 v1.0 命令仍不可用（属阶段 B/C/D）。设计与规格见 [docs/V1.0.0_SUBRECURSIVE_KB.md](docs/V1.0.0_SUBRECURSIVE_KB.md)、[openspec/changes/wiki-rsi-v1-0-subrecursive-kb](openspec/changes/wiki-rsi-v1-0-subrecursive-kb/proposal.md)。
 
 公开仓库：<https://github.com/wenjon/WIKI-RSI>
 
@@ -65,6 +65,16 @@ npm run evolution -- grant --object meta_l1_rule --space root --by maintainer
 npm run meta -- status                             # 只读查看元规则与最近元层批次
 npm run auth -- check                              # 认证姿态检查（demo/local）
 node src/commands/serve.mjs --check-auth           # 启动前只校验认证配置，不起服务
+
+# 12) 双轨评测、AI 知识包与智能成长（v1.0 A2）
+npm run eval -- --workspace sandbox --report       # 沙箱轨道报告（写入 eval/reports/sandbox/）
+npm run eval -- --workspace real --report          # 真实轨道；未接入语料时显式 L3，不伪造指标
+npm run eval -- --workspace <path> --report        # 指定已 sync→ingest 的真实工作区
+npm run export -- knowledge-pack                   # 导出 AI 知识包 + manifest/checksum
+npm run export -- knowledge-pack --verify          # 重算校验和、检出漂移与篡改
+npm run smartness -- diagnose                      # 知识健康、知识债与下一最佳问题
+npm run smartness -- quiz                         # 遮蔽来源自测并分类失败原因
+npm run smartness -- report                       # 六维度智能成长记分卡（样本不足显式标注）
 ```
 
 `npm run demo` 会依次做：
@@ -466,6 +476,41 @@ v1.0 把「自我进化」从设计变成可验证的最小闭环。默认关闭
 - `auth.mode=local` 需 scrypt 密码哈希 + `session_secret`，登录发短期 token；`local` 下非 GET 写操作必须带与 token 绑定的 `x-csrf-token`（HMAC-SHA256），伪造 `x-wiki-actor` 一律拒绝。
 - 资料请求的创建/上传/取消都过 `authorize(space)`：`business` 只能看自己空间，子空间默认拒绝，外部挂载只读；越权返回 `403` + `FORBIDDEN_SPACE/SPACE_READ_ONLY/...`。
 
+### 双轨评测、AI 知识包与智能成长（v1.0 A2）
+
+A2 回答 v1.0 的两个验收问题：**改动在真实任务上是否变好**，以及**知识库是否真的更聪明**。所有新能力默认只读、可复算、可校验，不写 Claim 事实账本、不自动调参。
+
+**双轨评测**（`npm run eval -- --workspace ...`）把沙箱与真实轨道分开：
+
+| 轨道 | 目标工作区 | 报告位置 |
+| --- | --- | --- |
+| `sandbox` | 当前 `.work` | `.work/eval/reports/sandbox/latest.json` + `latest.md` |
+| `real` | `.work/real`（或 `--workspace <path>` 指定的已 sync→ingest 工作区） | `.work/eval/reports/real/latest.json` + `latest.md` |
+
+报告固定给出降级等级与实际限制，**不允许用 0 或空数组冒充指标**：
+
+- `L0`：真实语料 + 冻结盲标缺口集 + 真实选型任务，样本充分；
+- `L1`：真实语料 + 冻结盲标（选型任务未就绪）；
+- `L2`：真实语料，仅查询评测；
+- `L3`：真实语料未接入，`status=pending_validation`，指标为 `null`，并提示先 `sync → ingest`。
+
+盲标缺口集（`eval/real/gap-labels.json`）先标注、再冻结：checksum 覆盖 `schema_version/version/space_id/split/labels`，之后任何篡改都会加载失败；评分同时算正样本 P/R、负样本 FPR，并按 `train/holdout` 分开，正/负样本任一少于 5 条即 `insufficient_data`。真实选型任务（`eval/real/selection-tasks.json`）校验 `page:`/`claim:` 证据引用，计算证据存在率与缺失项；没有系统输出时专家一致率显式为 `insufficient_data`。
+
+**AI 知识包**（`npm run export -- knowledge-pack`）：从 Claim、页面、术语表确定性导出到 `.work/views/knowledge-pack/current/`：
+
+- `claims.jsonl / pages.jsonl / glossary.json / links.json` + `manifest.json`；manifest 含每文件 `sha256` 与字节数、pack checksum、来源 commit、条目计数；
+- 每条 Claim 带 `stale`（`superseded/invalidated`）与 `disputed` 标记、证据引用与白名单元数据；非 root 空间在没有空间授权时 `FORBIDDEN_SPACE` 失败，不导出空包；
+- 同输入重建的文件字节与 checksum 不变（`generated_at` 只进 manifest）；`--verify` 重算校验和，检出缺失/多余/篡改文件，来源 HEAD 变化只给 `PACK_SOURCE_DRIFT` 警告。
+
+**智能成长最小版**（`npm run smartness -- ...`）：
+
+- `diagnose`：能力问题库覆盖矩阵 → `views/smartness/competency.json`；九类知识缺陷（未覆盖 CQ、单来源 Claim、矛盾、过时、孤立页、重复 Claim、术语冲突、超限页面、坏链接）→ `views/smartness/health.json`，每条带证据、建议动作与 `影响面 × 紧急性 ÷ 修复成本` 的知识债排序；系统降级单列，不混入知识缺口。下一最佳问题按确定性公式打分、去重、配额、冷却与过期 → `question-backlog.json`。
+- `quiz`：从能力问题与抽样 Claim/页面生成遮蔽来源的自测题（公开题不含证据 locator，答案单列并绑定 checksum），跑题后按「覆盖缺失 / 检索失败 / 合成失败 / 评分器错误」分类，只作诊断与回归，不写回 Claim。
+- `report`：六维度记分卡（覆盖、依据、检索、任务成功、提问、学习），每维带样本量与来源；样本不足显式 `insufficient_data`，不输出单一综合分。
+- 术语索引：glossary + active Claim + 页面别名确定性归一，冲突同义词显式标记到 `views/smartness/terms.json`，随 `ingest` 与 `diagnose` 重建；索引是派生元数据，不进引文。
+
+本阶段**不做**：目录模式与空间树、使用事件运营大盘、外生情报、HTTP 只读端点（`/api/eval/report`、`/api/smartness/*` 与运营大盘同批放阶段 B）；仓库不携带用户真实语料。
+
 ### 置信度与审核策略
 
 候选置信度默认由三个可复算分量合成（权重来自生效策略包，默认值与旧版一致）：
@@ -535,7 +580,10 @@ npm run evolution -- status   # v1.0 A1 进化账本模式、事件数与 verify
 npm run evolution -- verify   # v1.0 A1 校验哈希链、批次配对、A3 授权与 manifest
 npm run meta -- status        # v1.0 A1 只读查看元规则与最近元层批次
 npm run auth -- check         # v1.0 A1 认证配置与 demo 三条件检查
-npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归、企业工作流与 v1.0 A1 账本/认证/进化闭环
+npm run eval -- --workspace real --report  # v1.0 A2 真实轨道评测（未接入语料显式 L3）
+npm run export -- knowledge-pack [--verify]   # v1.0 A2 导出/校验 AI 知识包
+npm run smartness -- diagnose|quiz|report      # v1.0 A2 知识健康、遮蔽自测与记分卡
+npm test                      # 全量测试，含回归门禁、HTTP 控制台、扫描调度、交互捕获、事实/策略/结构递归、企业工作流、v1.0 A1 账本/认证/进化闭环与 A2 双轨评测/知识包/智能成长
 ```
 
 运行环境：Node.js ≥ 20（本机验证为 v25.7.0），**零运行时依赖**，不需要 `npm install` 安装业务包。

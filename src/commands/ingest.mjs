@@ -3,6 +3,19 @@ import process from 'node:process';
 import { DEFAULT_WORK } from '../lib/state.mjs';
 import { parseArgs, printTable } from '../lib/cli.mjs';
 import { ingestDoc, ingestAll } from '../lib/ingest.mjs';
+import { rebuildTermIndex } from '../lib/terms.mjs';
+
+/**
+ * 摄入成功后刷新术语索引（D9/D10 挂钩）。
+ * 术语索引是派生视图，重建失败只告警，不阻塞摄入。
+ */
+function refreshTermIndex(workDir) {
+  try {
+    rebuildTermIndex(workDir);
+  } catch (error) {
+    console.warn(`术语索引重建失败（已跳过）：${error.message}`);
+  }
+}
 
 function usage() {
   return '用法: npm run ingest -- --doc <doc_id> [--dry-run] [--extractor rule|llm] [--work <dir>] | --all [--dry-run] [--extractor rule|llm] [--work <dir>]';
@@ -65,11 +78,13 @@ async function main() {
     for (const result of results) printDocResult(result);
     process.stdout.write('\n');
     process.stdout.write(`汇总：共 ${summary.total} 篇，摄入 ${summary.ingested}，dry-run ${summary.dry_run}，跳过 ${summary.skipped}，拒绝 ${summary.rejected}，决策 ${summary.decisions} 条，被拒 Claim ${summary.rejected_claims} 条\n`);
+    if (summary.ingested > 0) refreshTermIndex(workDir);
     return;
   }
 
   const result = await ingestDoc(workDir, docId, options);
   printDocResult(result);
+  if (result.status === 'ingested') refreshTermIndex(workDir);
 }
 
 main().catch((error) => {
